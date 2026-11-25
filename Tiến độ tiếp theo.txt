@@ -1,0 +1,9 @@
+- Sửa hệ thống thương mại (đã sửa).
+- Khách hàng cũng có thể xem mà không cần đăng nhập/đăng ký (đã sửa).
+- Train AI dự đoán xu hướng mua sắm của khách hàng.
+- Hoàn thiện mục bình luận đánh giá.
+- Thêm mục giả lập đánh giá khách hàng.
+- Sửa giao diện.
+- Hoàn thiện cuốn báo cáo.
+- Phát triển app.
+- Thêm giá dự kiến bánh custom.
