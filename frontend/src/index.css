@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-price: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100vh;
+  background-color: #FCF7F1;
+  font-family: var(--font-sans);
+}
+
+.font-price {
+  font-family: var(--font-price);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: 0.03em;
+}

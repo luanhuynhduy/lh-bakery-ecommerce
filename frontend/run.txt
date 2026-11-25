@@ -1,0 +1,24 @@
+1. backend
+cd D:\bakery-web\midnight-bakery\backend; npx nodemon src/server.js
+
+2. frontend
+cd midnight-bakery/frontend; npm run dev 
+
+3. AI Server
+cd D:\bakery-web\midnight-bakery\ai-service
+.\venv\Scripts\Activate.ps1
+uvicorn main:app --reload --port 8000
+
+4. Hướng phát triển tiếp theo:
+- train AI dự đoán xu hướng mua sắm của khách hàng.
+- hoàn thiện mục bình luận đánh giá.
+- thêm mục giả lập đánh giá khách hàng.
+- sửa giao diện.
+- hoàn thiện cuốn báo cáo.
+- phát triển app.
+- thêm giá dự kiến bánh custom.
+
+
+5. Sửa nghiệp vụ
+- khách hàng vẫn có thể xem bánh mà không cần đăng nhập / đăng ký.
+- sửa hệ thống.

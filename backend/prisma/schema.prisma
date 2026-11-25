@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE_FIREBASE
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+model User {
+  id               String            @id @default(uuid())
+  email            String            @unique
+  password         String?
+  fullName         String
+  phone            String?
+  avatarUrl        String?
+  provider         AuthProvider      @default(LOCAL)
+  firebaseUid      String?           @unique
+  role             UserRole          @default(CUSTOMER)
+  resetOtp         String?
+  resetOtpExpires  DateTime?
+  reviews          Review[]
+  customCakeOrders CustomCakeOrder[]
+  orders           Order[]
+  notifications    Notification[]
+  vouchers         Voucher[]
+  minigamePlays    MinigamePlay[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  loyaltyPoints    Int               @default(0)
+}
+
+model Review {
+  id          String   @id @default(uuid())
+  productUrl  String
+  productName String
+  rating      Int      @default(5)
+  content     String
+  sentiment   String?  // Dự phòng cho phân hệ AI phân tích cảm xúc (POSITIVE / NEGATIVE / NEUTRAL)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([productUrl])
+}
+
+model CustomCakeOrder {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceImage  String?  @db.Text
+  size            String
+  cakeType        String
+  color           String
+  inscription     String?
+  otherNotes      String?  @db.Text
+  desiredPrice    Int
+  recipientName   String
+  recipientPhone  String
+  deliveryAddress String
+  deliveryTime    String?
+  status          String   @default("PENDING") // PENDING | CONFIRMED | BAKING | DELIVERED | CANCELLED
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  finalPrice      Int?
+  adminNote       String?  @db.Text
+
+  @@index([userId])
+}
+
+model Order {
+  id              String      @id @default(uuid())
+  orderCode       String      @unique
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipientName   String
+  recipientPhone  String
+  deliveryArea    String      // THU_DAU_MOT | THUAN_AN | TAN_UYEN | CU_CHI | TPHCM
+  deliveryAddress String
+  deliveryNote    String?
+  paymentMethod   String      // COD | BANK_TRANSFER | WAIT_CONFIRM
+  subtotal        Int         @default(0) // Tổng tiền bánh có giá
+  shippingFee     Int         @default(0) // 0 hoặc 30000
+  codFee          Int         @default(0) // 15000 nếu COD
+  totalPayNow     Int         @default(0) // Số tiền cần thanh toán ngay
+  hasCustomItems  Boolean     @default(false)
+  status          String      @default("PENDING") // PENDING | WAITING_SHOP_CONFIRM | CONFIRMED | BAKING | DELIVERED | CANCELLED
+  items           OrderItem[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  paymentStatus   String    @default("UNPAID")    // "PENDING_VERIFY" | "PAID" | "UNPAID" | "REJECTED"
+  revenueRecorded Boolean   @default(false)       // true = đã cộng vào thống kê doanh thu
+  paidAt          DateTime?                       // thời điểm Admin xác nhận đã nhận tiền
+  shippedAt       DateTime?                       // thời điểm Admin xác nhận gửi hàng
+  deliveredAt     DateTime?                       // thời điểm khách nhận hàng
+  cancelReason    String?     @db.Text
+  cancelledAt     DateTime?
+  isReviewed      Boolean     @default(false)
+  reviewRating    Int?
+  reviewComment   String?     @db.Text
+  reviewedAt      DateTime?
+  voucherCode     String?
+  discountAmount  Int         @default(0)
+
+  @@index([userId])
+}
+
+model OrderItem {
+  id          String  @id @default(uuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  productName String
+  productImg  String? @db.Text
+  isCustom    Boolean @default(false)
+  unitPrice   Int     @default(0)
+  quantity    Int     @default(1)
+  customSpecs Json?
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String   @db.Text
+  type      String   @default("ORDER") // ORDER | CUSTOM_REPLY | SYSTEM
+  orderId   String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
+
+model Voucher {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  discountType  String   // FIXED | FREESHIP
+  discountValue Int      @default(0) // 20000 | 50000 | 100000 | 0 (nếu freeship)
+  source        String   // LUCKY_DRAW | LUCKY_WHEEL
+  isUsed        Boolean  @default(false)
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([userId, isUsed])
+}
+
+model MinigamePlay {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameType  String   // LUCKY_DRAW | LUCKY_WHEEL
+  won       Boolean  @default(false)
+  reward    String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, gameType, createdAt])
+}
+
+model Product {
+  id            String   @id
+  name          String
+  category      String   @default("banh-kem")
+  categoryLabel String   @default("Bánh kem")
+  priceNumber   Int      @default(0)
+  priceText     String   @default("0 ₫")
+  stock         Int      @default(10)
+  isOutOfStock  Boolean  @default(false)
+  badge         String?
+  image         String   @db.Text
+  sourceUrl     String?
+  isDeleted     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
