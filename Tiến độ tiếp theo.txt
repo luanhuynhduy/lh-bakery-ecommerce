@@ -1,0 +1,4 @@
+- Hoàn thiện cuốn báo cáo.
+- Thêm tính năng cấu hình voucher cho chủ tiệm (admin).
+- Cân nhắc thêm app.
+- Quay video demo.
