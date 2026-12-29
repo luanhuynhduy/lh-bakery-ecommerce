@@ -31,12 +31,13 @@ git push origin main
 1. Vào [https://neon.tech](https://neon.tech) → đăng nhập bằng GitHub → **Create Project** (chọn Region gần nhất như **Singapore `ap-southeast-1`**).
 2. Sao chép **Connection String** dạng:
    `postgresql://neondb_owner:xxxx@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`
-3. Chạy migrate toàn bộ 11 bảng từ máy của bạn lên Neon (chỉ chạy 1 lần):
+3. Chạy đồng bộ toàn bộ 11 bảng (và các cột mới nhất trong `schema.prisma`) từ máy của bạn lên Neon (chỉ chạy 1 lần). Khi lấy chuỗi trên Neon cho bước này, hãy dùng bản **Direct** (tắt nút **Connection pooling**, host không có `-pooler`):
    ```powershell
    cd d:\bakery-web\midnight-bakery\backend
-   $env:DATABASE_URL="postgresql://...chuỗi_kết_nối_Neon..."
-   npx prisma migrate deploy
+   $env:DATABASE_URL="postgresql://...chuỗi_kết_nối_Direct_Neon..."
+   npx prisma db push
    ```
+   *(Lưu ý: dùng `npx prisma db push` thay vì `npx prisma migrate deploy` vì thư mục `migrations/` cũ thiếu các cột `adminLiked`, `adminReply`, `adminRepliedAt`, `moderationReason`, `isSimulated`.)*
 4. Tạo 1 tài khoản khách bình thường trên web sau khi deploy, sau đó vào **Neon SQL Editor** nâng quyền tài khoản đó thành `ADMIN`:
    ```sql
    UPDATE "User" SET role = 'ADMIN' WHERE email = 'email-admin-cua-ban@gmail.com';
@@ -73,7 +74,7 @@ git push origin main
 2. Chọn repo `lh-bakery-ecommerce` của bạn, điền cấu hình:
    - **Root Directory:** `backend`
    - **Runtime:** `Node`
-   - **Build Command:** `npm install && npx prisma generate && npx prisma migrate deploy`
+   - **Build Command:** `npm install && npx prisma generate`
    - **Start Command:** `npm start`
    - **Instance Type:** `Free`
 3. Thêm các biến môi trường (**Environment Variables**) theo mẫu `backend/.env.example`:
