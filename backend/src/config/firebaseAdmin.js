@@ -1,9 +1,15 @@
 const fs = require('fs');
 const path = require('path');
-const { initializeApp, cert, getApps } = require('firebase-admin/app');
-const { getAuth } = require('firebase-admin/auth');
 
 let initError = null;
+let firebaseAppMod = null;
+let firebaseAuthMod = null;
+
+const loadFirebaseModules = () => {
+  if (!firebaseAppMod) firebaseAppMod = require('firebase-admin/app');
+  if (!firebaseAuthMod) firebaseAuthMod = require('firebase-admin/auth');
+  return { ...firebaseAppMod, ...firebaseAuthMod };
+};
 
 const resolveServiceAccount = () => {
   // 1. JSON string (hoặc base64 JSON) qua biến môi trường cho cloud deploy (Render/Railway)
@@ -43,6 +49,7 @@ const resolveServiceAccount = () => {
 };
 
 const ensureInitialized = () => {
+  const { initializeApp, cert, getApps } = loadFirebaseModules();
   if (getApps().length > 0) return;
   const serviceAccount = resolveServiceAccount();
   if (!serviceAccount) {
@@ -76,6 +83,7 @@ module.exports = {
       throw err;
     }
     ensureInitialized();
+    const { getAuth } = loadFirebaseModules();
     return getAuth();
   },
 };
