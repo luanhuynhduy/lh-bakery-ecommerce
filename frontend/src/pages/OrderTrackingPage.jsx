@@ -141,7 +141,11 @@ export default function OrderTrackingPage({ onGoProducts }) {
         {list.map((order) => {
           const isBank = order.paymentMethod === 'BANK_TRANSFER';
           const isCancelled = order.status === 'CANCELLED';
-          const canCancel = !['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.status);
+          const canCancel = !['SHIPPING', 'DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.status);
+          const canConfirmReceived = isBank
+            ? order.paymentStatus === 'PAID' && (order.status === 'SHIPPING' || order.status === 'DELIVERED')
+            : order.status === 'SHIPPING';
+          const waitingCodVerify = !isBank && order.status === 'DELIVERED' && order.paymentStatus !== 'PAID';
           const currentStep = getStepIndex(order);
 
           return (
@@ -251,7 +255,7 @@ export default function OrderTrackingPage({ onGoProducts }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {order.status === 'SHIPPING' && (
+                  {canConfirmReceived && (
                     <Button
                       type="primary"
                       loading={confirmingId === order.id}
@@ -260,6 +264,12 @@ export default function OrderTrackingPage({ onGoProducts }) {
                     >
                       {isBank ? 'Đã nhận được hàng' : 'Đã nhận hàng & thanh toán COD'}
                     </Button>
+                  )}
+
+                  {waitingCodVerify && (
+                    <Tag color="blue" style={{ margin: 0, borderRadius: 999 }}>
+                      Đã nhận hàng • Chờ cửa hàng đối soát COD
+                    </Tag>
                   )}
 
                   {order.status === 'COMPLETED' && !order.isReviewed && (
@@ -317,7 +327,7 @@ export default function OrderTrackingPage({ onGoProducts }) {
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-5">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl font-bold text-[#4A2C2A]">Theo dõi đơn hàng</h1>
+          <h1 className="font-serif text-2xl font-bold text-[#4A2C2A]">Theo Dõi Đơn Hàng</h1>
           <p className="mt-0.5 text-xs text-[#7A5B50]">
             Cập nhật trạng thái thanh toán, vận chuyển và đánh giá tích điểm
           </p>

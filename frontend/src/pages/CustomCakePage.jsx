@@ -13,35 +13,42 @@ import lhLogo from '../assets/lh-logo.jpg';
 
 const { TextArea } = Input;
 
+const BASE_CUSTOM_PRICE = 300000;
+const INSCRIPTION_FEE = 10000;
+const REFERENCE_IMAGE_FEE = 30000;
+const CUSTOM_COLOR_FEE = 25000;
+
 const CAKE_SIZES = [
-  { value: '14cm (Mini - 2 đến 4 người)', label: '14cm — Mini (2–4 người)', short: '14cm' },
-  { value: '16cm (Tiêu chuẩn - 4 đến 6 người)', label: '16cm — Tiêu chuẩn (4–6 người)', short: '16cm' },
-  { value: '20cm (Vừa - 8 đến 10 người)', label: '20cm — Vừa (8–10 người)', short: '20cm' },
-  { value: '24cm (Lớn - 12 đến 16 người)', label: '24cm — Lớn (12–16 người)', short: '24cm' },
-  { value: 'Bánh 2 tầng (16cm + 24cm)', label: 'Bánh 2 tầng (16cm + 24cm)', short: '2 tầng' },
+  { value: '14cm (Mini - 2 đến 4 người)', label: '14cm — Mini (2–4 người)', short: '14cm', extraPrice: 30000 },
+  { value: '16cm (Tiêu chuẩn - 4 đến 6 người)', label: '16cm — Tiêu chuẩn (4–6 người)', short: '16cm', extraPrice: 60000 },
+  { value: '20cm (Vừa - 8 đến 10 người)', label: '20cm — Vừa (8–10 người)', short: '20cm', extraPrice: 120000 },
+  { value: '24cm (Lớn - 12 đến 16 người)', label: '24cm — Lớn (12–16 người)', short: '24cm', extraPrice: 200000 },
+  { value: 'Bánh 2 tầng (16cm + 24cm)', label: 'Bánh 2 tầng (16cm + 24cm)', short: '2 tầng', extraPrice: 380000 },
 ];
 
 const CAKE_TYPES = [
-  'Bánh Kem Tươi Vani',
-  'Bánh Bắp Kem Phô Mai',
-  'Cheese Cake',
-  'Mousse Dâu / Chanh Dây',
-  'Tiramisu Ý',
-  'Gateaux Socola',
-  'Bánh Kem Matcha',
-  'Bánh Rau Câu Nghệ Thuật',
+  { value: 'Bánh Kem Tươi Vani', extraPrice: 20000 },
+  { value: 'Bánh Bắp Kem Phô Mai', extraPrice: 40000 },
+  { value: 'Cheese Cake', extraPrice: 70000 },
+  { value: 'Mousse Dâu / Chanh Dây', extraPrice: 60000 },
+  { value: 'Tiramisu Ý', extraPrice: 80000 },
+  { value: 'Gateaux Socola', extraPrice: 50000 },
+  { value: 'Bánh Kem Matcha', extraPrice: 50000 },
+  { value: 'Bánh Rau Câu Nghệ Thuật', extraPrice: 30000 },
 ];
 
 const COLOR_PRESETS = [
-  { name: 'Trắng Kem', hex: '#FFF9F0', border: '#E4D2BE' },
-  { name: 'Hồng Pastel', hex: '#F9D1DC', border: '#E8A5B8' },
-  { name: 'Vàng Bơ', hex: '#FCEBB6', border: '#E5CA7B' },
-  { name: 'Xanh Mint', hex: '#D3F0E3', border: '#95CEB5' },
-  { name: 'Xanh Baby', hex: '#D5E9FA', border: '#98C4EC' },
-  { name: 'Tím Lavender', hex: '#E6D9F7', border: '#BC9FE6' },
-  { name: 'Nâu Socola', hex: '#7A4B3A', border: '#573225' },
-  { name: 'Đỏ Nhung', hex: '#C93848', border: '#9B2432' },
+  { name: 'Trắng Kem', hex: '#FFF9F0', border: '#E4D2BE', extraPrice: 10000 },
+  { name: 'Hồng Pastel', hex: '#F9D1DC', border: '#E8A5B8', extraPrice: 15000 },
+  { name: 'Vàng Bơ', hex: '#FCEBB6', border: '#E5CA7B', extraPrice: 15000 },
+  { name: 'Xanh Mint', hex: '#D3F0E3', border: '#95CEB5', extraPrice: 15000 },
+  { name: 'Xanh Baby', hex: '#D5E9FA', border: '#98C4EC', extraPrice: 15000 },
+  { name: 'Tím Lavender', hex: '#E6D9F7', border: '#BC9FE6', extraPrice: 15000 },
+  { name: 'Nâu Socola', hex: '#7A4B3A', border: '#573225', extraPrice: 25000 },
+  { name: 'Đỏ Nhung', hex: '#C93848', border: '#9B2432', extraPrice: 25000 },
 ];
+
+const formatExtra = (amount) => `+${Number(amount || 0).toLocaleString('vi-VN')} ₫`;
 
 const compressImageToDataUrl = (file) =>
   new Promise((resolve, reject) => {
@@ -74,21 +81,31 @@ const compressImageToDataUrl = (file) =>
     reader.readAsDataURL(file);
   });
 
-export default function CustomCakePage({ user, onAddToCart, initialDesign, onClearInitialDesign }) {
+export default function CustomCakePage({
+  user,
+  onAddToCart,
+  onRequireLogin,
+  initialDesign,
+  onClearInitialDesign,
+}) {
   const fileInputRef = useRef(null);
 
   const [referenceImage, setReferenceImage] = useState('');
   const [imageName, setImageName] = useState('');
-  const [size, setSize] = useState(CAKE_SIZES[1].value);
-  const [cakeType, setCakeType] = useState(CAKE_TYPES[0]);
-  const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[1]);
+  const [size, setSize] = useState(CAKE_SIZES[0].value);
+  const [cakeType, setCakeType] = useState(CAKE_TYPES[0].value);
+  const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[0]);
   const [customColorText, setCustomColorText] = useState('');
   const [inscription, setInscription] = useState('');
   const [otherNotes, setOtherNotes] = useState('');
-  const [desiredPrice, setDesiredPrice] = useState(300000);
+  const [desiredPrice, setDesiredPrice] = useState(BASE_CUSTOM_PRICE);
+  const [hasCustomPriceOverride, setHasCustomPriceOverride] = useState(false);
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [directName, setDirectName] = useState(user?.fullName || '');
+  const [directPhone, setDirectPhone] = useState(user?.phone || '');
+  const [directAddress, setDirectAddress] = useState('');
 
   useEffect(() => {
     if (!initialDesign) return;
@@ -107,13 +124,32 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
     }
     setInscription(initialDesign.inscription || '');
     setOtherNotes(initialDesign.otherNotes || '');
-    if (initialDesign.desiredPrice) setDesiredPrice(Number(initialDesign.desiredPrice));
+    if (initialDesign.desiredPrice) {
+      setDesiredPrice(Math.max(BASE_CUSTOM_PRICE, Number(initialDesign.desiredPrice)));
+      setHasCustomPriceOverride(true);
+    } else {
+      setHasCustomPriceOverride(false);
+    }
     message.info('Đã nạp sẵn kiểu bánh trước đó — bạn có thể chỉnh thêm hoặc bấm Đặt hàng ngay!');
     onClearInitialDesign?.();
   }, [initialDesign, onClearInitialDesign]);
 
   const finalColorName = customColorText.trim() || selectedColor.name;
   const isDarkColor = ['#7A4B3A', '#C93848'].includes(selectedColor.hex);
+
+  const sizeExtra = CAKE_SIZES.find((s) => s.value === size)?.extraPrice ?? 0;
+  const cakeTypeExtra = CAKE_TYPES.find((t) => t.value === cakeType)?.extraPrice ?? 0;
+  const colorExtra = customColorText.trim() ? CUSTOM_COLOR_FEE : (selectedColor?.extraPrice ?? 0);
+  const inscriptionExtra = inscription.trim() ? INSCRIPTION_FEE : 0;
+  const imageExtra = referenceImage ? REFERENCE_IMAGE_FEE : 0;
+  const optionsExtraTotal = sizeExtra + cakeTypeExtra + colorExtra + inscriptionExtra + imageExtra;
+  const calculatedTotalPrice = BASE_CUSTOM_PRICE + optionsExtraTotal;
+
+  useEffect(() => {
+    if (!hasCustomPriceOverride) {
+      setDesiredPrice(calculatedTotalPrice);
+    }
+  }, [calculatedTotalPrice, hasCustomPriceOverride]);
 
   const handleFileSelect = async (e) => {
     const file = e.target.files?.[0];
@@ -149,8 +185,8 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
   };
 
   const validateDesign = () => {
-    if (!desiredPrice || desiredPrice < 100000) {
-      message.warning('Mức giá mong muốn tối thiểu là 100.000 ₫.');
+    if (!desiredPrice || desiredPrice < BASE_CUSTOM_PRICE) {
+      message.warning(`Mức giá tối thiểu cho bánh thiết kế là ${BASE_CUSTOM_PRICE.toLocaleString('vi-VN')} ₫.`);
       return false;
     }
     return true;
@@ -184,12 +220,31 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
     );
   };
 
+  useEffect(() => {
+    setDirectName(user?.fullName || '');
+    setDirectPhone(user?.phone || '');
+  }, [user?.id, user?.fullName, user?.phone]);
+
   const handleOpenOrderModal = () => {
+    if (!user) {
+      if (onRequireLogin) {
+        onRequireLogin();
+      } else {
+        message.warning('Vui lòng đăng nhập tài khoản để gửi yêu cầu thiết kế bánh riêng.');
+      }
+      return;
+    }
     if (!validateDesign()) return;
+    setDirectName((prev) => prev || user?.fullName || '');
+    setDirectPhone((prev) => prev || user?.phone || '');
     setOrderModalOpen(true);
   };
 
   const handleSubmitDirectOrder = async () => {
+    if (!directPhone.trim() || !directAddress.trim()) {
+      message.warning('Vui lòng nhập số điện thoại và địa chỉ giao bánh để shop tiện liên hệ báo giá.');
+      return;
+    }
     setSubmitting(true);
     try {
       const { data } = await customCakeApi.createOrder({
@@ -200,9 +255,9 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
         inscription: inscription.trim(),
         otherNotes: otherNotes.trim(),
         desiredPrice: Number(desiredPrice),
-        recipientName: user?.fullName || '',
-        recipientPhone: user?.phone || '',
-        deliveryAddress: '',
+        recipientName: directName.trim() || user?.fullName || '',
+        recipientPhone: directPhone.trim(),
+        deliveryAddress: directAddress.trim(),
         deliveryTime: null,
       });
 
@@ -229,15 +284,20 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
         {/* CỘT TRÁI: BIỂU MẪU */}
         <div className="rounded-2xl border border-[#EFE1D3] bg-white p-5 shadow-2xs sm:p-6 lg:col-span-7">
           <h2 className="font-serif text-xl font-bold text-[#4A2C2A]">
-            Thông tin chiếc bánh của bạn
+            Thông Tin Chiếc Bánh Của Bạn
           </h2>
 
           <div className="mt-5 space-y-4">
             {/* Tải ảnh mẫu */}
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#6E4D42]">
-                Ảnh mẫu tham khảo (tải lên hoặc nhấn chọn từ dải ảnh phía trên)
-              </label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-[#6E4D42]">
+                  Ảnh mẫu tham khảo (tải lên hoặc nhấn chọn từ dải ảnh phía trên)
+                </label>
+                <span className="text-[11px] font-medium text-[#C87D55]">
+                  {referenceImage ? `+${REFERENCE_IMAGE_FEE.toLocaleString('vi-VN')} ₫` : `+${REFERENCE_IMAGE_FEE.toLocaleString('vi-VN')} ₫ nếu chọn`}
+                </span>
+              </div>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -298,7 +358,10 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
                   value={size}
                   onChange={setSize}
                   className="w-full"
-                  options={CAKE_SIZES.map((s) => ({ value: s.value, label: s.label }))}
+                  options={CAKE_SIZES.map((s) => ({
+                    value: s.value,
+                    label: `${s.label} (${formatExtra(s.extraPrice)})`,
+                  }))}
                 />
               </div>
 
@@ -311,7 +374,10 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
                   value={cakeType}
                   onChange={setCakeType}
                   className="w-full"
-                  options={CAKE_TYPES.map((t) => ({ value: t, label: t }))}
+                  options={CAKE_TYPES.map((t) => ({
+                    value: t.value,
+                    label: `${t.value} (${formatExtra(t.extraPrice)})`,
+                  }))}
                 />
               </div>
             </div>
@@ -320,7 +386,9 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <label className="text-xs font-semibold text-[#6E4D42]">Màu sắc chủ đạo</label>
-                <span className="text-xs font-medium text-[#C87D55]">{finalColorName}</span>
+                <span className="text-xs font-medium text-[#C87D55]">
+                  {finalColorName} ({formatExtra(colorExtra)})
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -330,7 +398,7 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
                     <button
                       key={c.name}
                       type="button"
-                      title={c.name}
+                      title={`${c.name} (${formatExtra(c.extraPrice)})`}
                       onClick={() => {
                         setSelectedColor(c);
                         setCustomColorText('');
@@ -347,7 +415,7 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
                   size="middle"
                   value={customColorText}
                   onChange={(e) => setCustomColorText(e.target.value)}
-                  placeholder="Hoặc nhập màu khác..."
+                  placeholder={`Hoặc nhập màu khác (+${CUSTOM_COLOR_FEE.toLocaleString('vi-VN')} ₫)...`}
                   className="min-w-[160px] flex-1 !rounded-lg !border-[#E4CEBA]"
                 />
               </div>
@@ -356,9 +424,14 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
             {/* Nhãn ghi & Giá mong muốn */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#6E4D42]">
-                  Nhãn / Chữ ghi trên bánh
-                </label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-[#6E4D42]">
+                    Nhãn / Chữ ghi trên bánh
+                  </label>
+                  <span className="text-[11px] font-medium text-[#C87D55]">
+                    {inscription.trim() ? `+${INSCRIPTION_FEE.toLocaleString('vi-VN')} ₫` : `+${INSCRIPTION_FEE.toLocaleString('vi-VN')} ₫ nếu ghi`}
+                  </span>
+                </div>
                 <Input
                   size="large"
                   maxLength={80}
@@ -369,16 +442,33 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#6E4D42]">
-                  Giá bạn mong muốn
-                </label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-[#6E4D42]">
+                    Tổng giá dự kiến / thương lượng
+                  </label>
+                  {hasCustomPriceOverride && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHasCustomPriceOverride(false);
+                        setDesiredPrice(calculatedTotalPrice);
+                      }}
+                      className="cursor-pointer text-[11px] font-semibold text-[#C87D55] underline hover:text-[#4A2C2A]"
+                    >
+                      Tính lại ({calculatedTotalPrice.toLocaleString('vi-VN')} ₫)
+                    </button>
+                  )}
+                </div>
                 <InputNumber
                   size="large"
-                  min={100000}
+                  min={BASE_CUSTOM_PRICE}
                   max={10000000}
                   step={10000}
                   value={desiredPrice}
-                  onChange={(val) => setDesiredPrice(val || 150000)}
+                  onChange={(val) => {
+                    setHasCustomPriceOverride(true);
+                    setDesiredPrice(val || BASE_CUSTOM_PRICE);
+                  }}
                   formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
                   parser={(value) => Number((value || '').replace(/\./g, ''))}
                   addonAfter="₫"
@@ -450,30 +540,70 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
 
             <div className="mt-5 space-y-2 border-t border-[#F2E6DA] pt-4 text-xs">
               <div className="flex justify-between gap-2">
+                <span className="text-[#8C6B5E]">Giá cơ bản (bánh custom)</span>
+                <span className="font-semibold text-[#4A2C2A]">
+                  {BASE_CUSTOM_PRICE.toLocaleString('vi-VN')} ₫
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
                 <span className="text-[#8C6B5E]">Kích thước</span>
-                <span className="font-semibold text-[#4A2C2A]">{size}</span>
+                <span className="text-right font-semibold text-[#4A2C2A]">
+                  {size}
+                  {sizeExtra > 0 && (
+                    <span className="ml-1 text-[#C87D55]">(+{sizeExtra.toLocaleString('vi-VN')} ₫)</span>
+                  )}
+                </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[#8C6B5E]">Loại bánh</span>
-                <span className="font-semibold text-[#4A2C2A]">{cakeType}</span>
+                <span className="text-right font-semibold text-[#4A2C2A]">
+                  {cakeType}
+                  {cakeTypeExtra > 0 && (
+                    <span className="ml-1 text-[#C87D55]">(+{cakeTypeExtra.toLocaleString('vi-VN')} ₫)</span>
+                  )}
+                </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[#8C6B5E]">Màu sắc</span>
-                <span className="font-semibold text-[#4A2C2A]">{finalColorName}</span>
+                <span className="text-right font-semibold text-[#4A2C2A]">
+                  {finalColorName}
+                  {colorExtra > 0 && (
+                    <span className="ml-1 text-[#C87D55]">(+{colorExtra.toLocaleString('vi-VN')} ₫)</span>
+                  )}
+                </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[#8C6B5E]">Nhãn ghi</span>
-                <span className="truncate font-semibold text-[#4A2C2A]">
+                <span className="truncate text-right font-semibold text-[#4A2C2A]">
                   {inscription.trim() || '—'}
+                  {inscriptionExtra > 0 && (
+                    <span className="ml-1 text-[#C87D55]">(+{inscriptionExtra.toLocaleString('vi-VN')} ₫)</span>
+                  )}
                 </span>
               </div>
+              {imageExtra > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#8C6B5E]">Ảnh mẫu thiết kế riêng</span>
+                  <span className="font-semibold text-[#C87D55]">
+                    +{imageExtra.toLocaleString('vi-VN')} ₫
+                  </span>
+                </div>
+              )}
             </div>
 
-            <div className="mt-4 flex items-center justify-between border-t border-[#F2E6DA] pt-3">
-              <span className="text-xs font-semibold text-[#6E4D42]">Giá mong muốn</span>
-              <span className="font-price text-2xl font-bold italic text-[#C53048]">
-                {Number(desiredPrice || 0).toLocaleString('vi-VN')} ₫
-              </span>
+            <div className="mt-4 space-y-1 border-t border-[#F2E6DA] pt-3">
+              <div className="flex items-center justify-between text-xs text-[#8C6B5E]">
+                <span>Phụ phí các option đã chọn</span>
+                <span className="font-semibold text-[#C87D55]">
+                  +{optionsExtraTotal.toLocaleString('vi-VN')} ₫
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#6E4D42]">Tổng giá dự kiến</span>
+                <span className="font-price text-2xl font-bold italic text-[#C53048]">
+                  {Number(desiredPrice || 0).toLocaleString('vi-VN')} ₫
+                </span>
+              </div>
             </div>
 
             <div className="mt-5 flex gap-2.5">
@@ -588,6 +718,26 @@ export default function CustomCakePage({ user, onAddToCart, initialDesign, onCle
                 <div className="mt-0.5 font-medium">{otherNotes.trim()}</div>
               </div>
             )}
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-[#EFE1D3] bg-white p-3.5 text-xs">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Input
+                placeholder="Tên người nhận"
+                value={directName}
+                onChange={(e) => setDirectName(e.target.value)}
+              />
+              <Input
+                placeholder="Số điện thoại liên hệ *"
+                value={directPhone}
+                onChange={(e) => setDirectPhone(e.target.value)}
+              />
+            </div>
+            <Input
+              placeholder="Địa chỉ giao bánh (VD: 123 Đại lộ Bình Dương, Thủ Dầu Một) *"
+              value={directAddress}
+              onChange={(e) => setDirectAddress(e.target.value)}
+            />
           </div>
 
           <p className="text-center text-[11px] text-[#8C6B5E]">

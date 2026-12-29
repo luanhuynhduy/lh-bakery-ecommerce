@@ -5,19 +5,16 @@ import {
   LogoutOutlined,
   UserOutlined,
   ScissorOutlined,
-  HomeOutlined,
   AppstoreOutlined,
   HighlightOutlined,
   BellOutlined,
-  RobotOutlined,
-  GiftOutlined,
-  InfoCircleOutlined,
   CarOutlined,
 } from '@ant-design/icons';
 import lhLogo from '../../assets/lh-logo.jpg';
 
 export default function Navbar({
   activePage,
+  isAboutOpen = false,
   onNavigateHome,
   onNavigateProducts,
   onNavigateCustomCake,
@@ -113,81 +110,59 @@ export default function Navbar({
             </div>
           </div>
 
-          {/* Menu 6 mục ở giữa */}
-          <nav className="order-3 flex w-full flex-wrap items-center justify-center gap-0.5 rounded-full border border-[#EAD7C5] bg-white/85 p-1 shadow-2xs lg:order-2 lg:w-auto lg:flex-nowrap">
-            <button
-              type="button"
-              onClick={onNavigateHome}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition xl:px-3.5 xl:text-sm ${
-                activePage === 'home'
-                  ? 'bg-[#C87D55] text-white shadow-xs'
-                  : 'text-[#5C3D35] hover:bg-[#FCF2E8] hover:text-[#C87D55]'
-              }`}
-            >
-              <HomeOutlined />
-              Trang chủ
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigateProducts()}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition xl:px-3.5 xl:text-sm ${
-                activePage === 'products'
-                  ? 'bg-[#C87D55] text-white shadow-xs'
-                  : 'text-[#5C3D35] hover:bg-[#FCF2E8] hover:text-[#C87D55]'
-              }`}
-            >
-              <AppstoreOutlined />
-              Sản phẩm
-            </button>
-
-            <button
-              type="button"
-              onClick={onNavigateCustomCake}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition xl:px-3.5 xl:text-sm ${
-                activePage === 'custom-cake'
-                  ? 'bg-[#C84357] text-white shadow-xs'
-                  : 'text-[#C84357] hover:bg-[#FDECEF]'
-              }`}
-            >
-              <HighlightOutlined />
-              Thiết kế bánh
-            </button>
-
-            <button
-              type="button"
-              onClick={onNavigateAiSearch}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition xl:px-3.5 xl:text-sm ${
-                activePage === 'ai-search'
-                  ? 'bg-[#4A2C2A] text-[#FFF7EE] shadow-xs'
-                  : 'text-[#4A2C2A] hover:bg-[#F5E8DC]'
-              }`}
-            >
-              <RobotOutlined />
-              Tìm bánh AI
-            </button>
-
-            <button
-              type="button"
-              onClick={onNavigateMinigame}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition xl:px-3.5 xl:text-sm ${
-                activePage === 'minigame'
-                  ? 'bg-[#D97706] text-white shadow-xs'
-                  : 'text-[#B45309] hover:bg-[#FEF3C7]'
-              }`}
-            >
-              <GiftOutlined />
-              Minigame
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenAbout}
-              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold text-[#6E4D42] transition hover:bg-[#FCF2E8] hover:text-[#C87D55] xl:px-3.5 xl:text-sm"
-            >
-              <InfoCircleOutlined />
-              Giới thiệu
-            </button>
+          {/* Menu 6 mục ở giữa — sạch sẽ, đồng bộ bảng màu */}
+          <nav className="order-3 flex w-full flex-wrap items-center justify-center gap-1 lg:order-2 lg:w-auto lg:flex-nowrap">
+            {[
+              {
+                key: 'home',
+                label: 'Trang chủ',
+                isActive: activePage === 'home' && !isAboutOpen,
+                onClick: onNavigateHome,
+              },
+              {
+                key: 'products',
+                label: 'Sản phẩm',
+                isActive: activePage === 'products' && !isAboutOpen,
+                onClick: () => onNavigateProducts(),
+              },
+              {
+                key: 'custom-cake',
+                label: 'Thiết kế bánh',
+                isActive: (activePage === 'custom-cake' || activePage === 'saved-custom-cakes') && !isAboutOpen,
+                onClick: onNavigateCustomCake,
+              },
+              {
+                key: 'ai-search',
+                label: 'Tìm bánh',
+                isActive: activePage === 'ai-search' && !isAboutOpen,
+                onClick: onNavigateAiSearch,
+              },
+              {
+                key: 'minigame',
+                label: 'Minigame',
+                isActive: activePage === 'minigame' && !isAboutOpen,
+                onClick: onNavigateMinigame,
+              },
+              {
+                key: 'about',
+                label: 'Giới thiệu',
+                isActive: isAboutOpen,
+                onClick: onOpenAbout,
+              },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={item.onClick}
+                className={`cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition xl:px-3.5 xl:text-sm ${
+                  item.isActive
+                    ? 'bg-[#F5E6D8] text-[#8F4A24]'
+                    : 'text-[#5C3D35] hover:bg-[#FAF1E8] hover:text-[#B26943]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
           </nav>
 
           {/* Góc phải: Giỏ bánh luôn hiện; đã đăng nhập hiện Thông báo + Tài khoản, chưa đăng nhập hiện 2 nút Đăng nhập / Đăng ký */}

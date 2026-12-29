@@ -11,12 +11,24 @@ const shuffleList = (items) => {
   return arr;
 };
 
+const hexToRgba = (hex, alpha) => {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return `rgba(43, 22, 21, ${alpha})`;
+  }
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
 export default function CakeStripBanner({
   variant = 'custom', // 'home' | 'custom'
   promoSlides = [],
   intervalMs = 7000,
   onPromoAction,
   onCakeClick,
+  forceSlideIndex = null,
 }) {
   const [pool, setPool] = useState([]);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -60,20 +72,30 @@ export default function CakeStripBanner({
 
   const totalSlides =
     variant === 'home'
-      ? Math.max(promoSlides.length, stripSlides.length, 1)
+      ? Math.max(promoSlides.length, 1)
       : Math.max(stripSlides.length, 1);
 
-  // Tự động đổi dải ảnh sau mỗi 7 giây
+  const displayIndex =
+    typeof forceSlideIndex === 'number' && forceSlideIndex >= 0
+      ? forceSlideIndex % Math.max(totalSlides, 1)
+      : activeSlide % Math.max(totalSlides, 1);
+
+  // Tự động đổi dải ảnh sau mỗi intervalMs
   useEffect(() => {
-    if (totalSlides <= 1) return undefined;
+    if (totalSlides <= 1 || typeof forceSlideIndex === 'number') return undefined;
     const timer = setTimeout(() => {
       setActiveSlide((prev) => (prev + 1) % totalSlides);
     }, intervalMs);
     return () => clearTimeout(timer);
-  }, [activeSlide, totalSlides, intervalMs]);
+  }, [displayIndex, totalSlides, intervalMs, forceSlideIndex]);
 
-  const currentStrip = stripSlides[activeSlide % Math.max(stripSlides.length, 1)] || [];
-  const currentPromo = promoSlides[activeSlide % Math.max(promoSlides.length, 1)];
+  const currentStrip = stripSlides[displayIndex % Math.max(stripSlides.length, 1)] || [];
+  const currentPromo =
+    promoSlides.length > 0 ? promoSlides[displayIndex % promoSlides.length] : null;
+  const hasCustomImage = variant === 'home' && Boolean(currentPromo?.imageUrl);
+  const showOverlayText = currentPromo ? currentPromo.showTextOverlay !== false : true;
+  const accentColor = currentPromo?.accentColor || '#C87D55';
+  const overlayColor = currentPromo?.overlayColor || '#2B1615';
 
   const heightClass =
     variant === 'home' ? 'h-[275px] sm:h-[295px]' : 'h-[190px] sm:h-[210px]';
@@ -82,10 +104,29 @@ export default function CakeStripBanner({
     <div
       className={`relative w-full overflow-hidden rounded-[26px] border border-[#EAD7C5] bg-[#F3E6D8] shadow-[0_14px_36px_rgba(74,44,42,0.1)] ${heightClass}`}
     >
-      {/* DẢI 4 HÌNH ẢNH BÁNH SẮC NÉT XẾP LIỀN NGANG (KHÔNG BLUR) */}
-      {currentStrip.length > 0 ? (
+      {/* ẢNH BANNER LỄ HỘI RIÊNG HOẶC DẢI 4 HÌNH ẢNH BÁNH SẮC NÉT */}
+      {hasCustomImage ? (
         <div
-          key={`strip-${activeSlide}`}
+          key={`custom-banner-${currentPromo.id || displayIndex}`}
+          onClick={() => {
+            if (!showOverlayText && currentPromo?.targetTag) {
+              onPromoAction?.(currentPromo.targetTag);
+            }
+          }}
+          className={`h-full w-full overflow-hidden bg-[#FFF9F2] ${
+            !showOverlayText && onPromoAction ? 'cursor-pointer' : ''
+          }`}
+        >
+          <img
+            src={currentPromo.imageUrl}
+            alt={currentPromo.title || 'Banner LH Bakery'}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover transition-transform duration-700 hover:scale-[1.02]"
+          />
+        </div>
+      ) : currentStrip.length > 0 ? (
+        <div
+          key={`strip-${displayIndex}`}
           className="grid h-full w-full grid-cols-2 gap-1 bg-[#FCF7F1] sm:grid-cols-4"
         >
           {currentStrip.map((cake, idx) => (
@@ -126,34 +167,53 @@ export default function CakeStripBanner({
         </div>
       )}
 
-      {/* LỚP CHỮ QUẢNG CÁO CHO TRANG CHỦ (Chỉ phủ gradient nhẹ góc dưới để giữ ảnh sắc nét) */}
-      {variant === 'home' && currentPromo && (
+      {/* LỚP CHỮ QUẢNG CÁO CHO TRANG CHỦ */}
+      {variant === 'home' && currentPromo && showOverlayText && (
         <>
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2B1615]/88 via-[#2B1615]/35 to-transparent" />
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: `linear-gradient(to top, ${hexToRgba(overlayColor, 0.9)} 0%, ${hexToRgba(
+                overlayColor,
+                0.38
+              )} 48%, rgba(0, 0, 0, 0) 100%)`,
+            }}
+          />
 
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col justify-end p-5 sm:p-7">
-            <span className="inline-flex w-fit items-center rounded-full bg-[#C87D55] px-3 py-0.5 text-[11px] font-semibold text-white shadow-xs">
-              {currentPromo.badge}
-            </span>
-
-            <h1 className="mt-2 max-w-2xl font-serif text-xl font-bold leading-snug text-white drop-shadow-xs sm:text-3xl">
-              {currentPromo.title}
-            </h1>
-
-            <p className="mt-1 hidden max-w-xl text-xs leading-relaxed text-[#F9E9DF] sm:block sm:text-sm">
-              {currentPromo.desc}
-            </p>
-
-            <div className="pointer-events-auto mt-3.5 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onPromoAction?.(currentPromo.targetTag)}
-                className="flex cursor-pointer items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#4A2C2A] shadow-md transition hover:bg-[#C87D55] hover:text-white sm:text-sm"
+            {currentPromo.badge && (
+              <span
+                className="inline-flex w-fit items-center rounded-full px-3 py-0.5 text-[11px] font-semibold text-white shadow-xs"
+                style={{ backgroundColor: accentColor }}
               >
-                {currentPromo.ctaLabel}
-                <ArrowRightOutlined />
-              </button>
-            </div>
+                {currentPromo.badge}
+              </span>
+            )}
+
+            {currentPromo.title && (
+              <h1 className="mt-2 max-w-2xl font-serif text-xl font-bold leading-snug text-white drop-shadow-xs sm:text-3xl">
+                {currentPromo.title}
+              </h1>
+            )}
+
+            {currentPromo.desc && (
+              <p className="mt-1 hidden max-w-xl text-xs leading-relaxed text-[#F9E9DF] sm:block sm:text-sm">
+                {currentPromo.desc}
+              </p>
+            )}
+
+            {currentPromo.ctaLabel && (
+              <div className="pointer-events-auto mt-3.5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onPromoAction?.(currentPromo.targetTag || 'all')}
+                  className="flex cursor-pointer items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#4A2C2A] shadow-md transition hover:opacity-90 sm:text-sm"
+                >
+                  <span>{currentPromo.ctaLabel}</span>
+                  <ArrowRightOutlined style={{ color: accentColor }} />
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -175,7 +235,7 @@ export default function CakeStripBanner({
               aria-label={`Slide ${idx + 1}`}
               onClick={() => setActiveSlide(idx)}
               className={`h-1.5 cursor-pointer rounded-full transition-all ${
-                idx === activeSlide ? 'w-5 bg-white' : 'w-1.5 bg-white/55 hover:bg-white'
+                idx === displayIndex ? 'w-5 bg-white' : 'w-1.5 bg-white/55 hover:bg-white'
               }`}
             />
           ))}

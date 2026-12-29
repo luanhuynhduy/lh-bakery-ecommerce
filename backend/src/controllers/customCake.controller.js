@@ -14,7 +14,7 @@ const createOrder = async (req, res) => {
       recipientPhone,
       deliveryAddress,
       deliveryTime,
-    } = req.body;
+    } = req.body || {};
 
     if (!size || !cakeType || !color || !desiredPrice) {
       return res.status(400).json({
@@ -61,23 +61,27 @@ const getMyOrders = async (req, res) => {
 
 const respondToQuote = async (req, res) => {
   try {
-    const { action } = req.body; // 'ACCEPT' | 'DECLINE'
+    const { action, paymentMethod, deliveryArea, deliveryAddress, recipientName, recipientPhone } =
+      req.body || {}; // 'ACCEPT' | 'DECLINE'
     if (!['ACCEPT', 'DECLINE'].includes(action)) {
       return res.status(400).json({ message: 'Thao tác không hợp lệ.' });
     }
 
-    const order = await customCakeService.respondToQuote(
-      req.user.id,
-      req.params.id,
-      action
-    );
+    const result = await customCakeService.respondToQuote(req.user.id, req.params.id, action, {
+      paymentMethod,
+      deliveryArea,
+      deliveryAddress,
+      recipientName,
+      recipientPhone,
+    });
 
     return res.json({
       message:
         action === 'ACCEPT'
-          ? 'Bạn đã đồng ý báo giá! Đơn bánh thiết kế chính thức được duyệt.'
+          ? 'Bạn đã đồng ý báo giá! Đơn bánh thiết kế đã chuyển sang bước thanh toán & xử lý.'
           : 'Bạn đã từ chối báo giá và hủy yêu cầu này.',
-      order,
+      order: result.order,
+      linkedOrder: result.linkedOrder,
     });
   } catch (err) {
     console.error('Respond to quote error:', err);

@@ -1,13 +1,17 @@
 const prisma = require('../config/database');
 
 const getUserNotifications = async (userId) => {
-  const notifications = await prisma.notification.findMany({
-    where: { userId },
-    orderBy: { createdAt: 'desc' },
-    take: 30,
-  });
+  const [notifications, unreadCount] = await Promise.all([
+    prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    }),
+    prisma.notification.count({
+      where: { userId, isRead: false },
+    }),
+  ]);
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
   return { unreadCount, notifications };
 };
 

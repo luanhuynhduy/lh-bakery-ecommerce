@@ -1,5 +1,6 @@
 // backend/src/controllers/order.controller.js
 const orderService = require('../services/order.service');
+const siteConfigService = require('../services/siteConfig.service');
 
 const createOrder = async (req, res) => {
   try {
@@ -12,9 +13,14 @@ const createOrder = async (req, res) => {
       paymentMethod,
       items,
       voucherId,
-    } = req.body;
+    } = req.body || {};
 
-    if (!recipientName || !recipientPhone || !deliveryArea || !deliveryAddress) {
+    if (
+      !String(recipientName || '').trim() ||
+      !String(recipientPhone || '').trim() ||
+      !String(deliveryArea || '').trim() ||
+      !String(deliveryAddress || '').trim()
+    ) {
       return res.status(400).json({
         message: 'Vui lòng nhập đầy đủ tên người nhận, số điện thoại, khu vực và địa chỉ chính xác.',
       });
@@ -86,7 +92,7 @@ const cancelOrder = async (req, res) => {
     const result = await orderService.customerCancelOrder(
       req.user.id,
       req.params.id,
-      req.body.reason
+      req.body?.reason
     );
     const isBank = result.order.paymentMethod === 'BANK_TRANSFER';
     return res.json({
@@ -106,8 +112,8 @@ const cancelOrder = async (req, res) => {
 const reviewOrder = async (req, res) => {
   try {
     const result = await orderService.submitOrderReview(req.user.id, req.params.id, {
-      rating: req.body.rating,
-      comment: req.body.comment,
+      rating: req.body?.rating,
+      comment: req.body?.comment,
     });
     return res.json({
       message: `Cảm ơn bạn đã đánh giá! Bạn được cộng +1 điểm tích lũy (Hiện có: ${result.loyaltyPoints} điểm).`,
@@ -136,6 +142,30 @@ const redeemPoints = async (req, res) => {
   }
 };
 
+const getVoucherCampaigns = async (req, res) => {
+  try {
+    const campaigns = await siteConfigService.getAvailableCampaignsForUser(req.user.id);
+    return res.json({ campaigns });
+  } catch (err) {
+    console.error('Get voucher campaigns error:', err);
+    return res.status(500).json({ message: 'Không thể tải danh sách voucher khuyến mãi.' });
+  }
+};
+
+const claimVoucher = async (req, res) => {
+  try {
+    const result = await siteConfigService.claimCampaignOrCode(req.user.id, {
+      code: req.body?.code,
+      campaignId: req.body?.campaignId,
+    });
+    return res.json(result);
+  } catch (err) {
+    return res
+      .status(err.statusCode || 500)
+      .json({ message: err.message || 'Không thể lưu hoặc áp dụng mã voucher.' });
+  }
+};
+
 module.exports = {
   createOrder,
   getMyOrders,
@@ -144,4 +174,6 @@ module.exports = {
   cancelOrder,
   reviewOrder,
   redeemPoints,
+  getVoucherCampaigns,
+  claimVoucher,
 };

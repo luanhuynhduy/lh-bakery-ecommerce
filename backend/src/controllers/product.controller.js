@@ -14,7 +14,8 @@ const getCategories = async (_, res) => {
 const getHighlights = async (req, res) => {
   try {
     const { refresh = 'false' } = req.query;
-    const data = await crawlerService.getHomeHighlights(refresh === 'true');
+    const allowRefresh = refresh === 'true' && req.user?.role === 'ADMIN';
+    const data = await crawlerService.getHomeHighlights(allowRefresh);
     return res.json(data);
   } catch (err) {
     console.error('Highlights error:', err.message);
@@ -35,6 +36,7 @@ const getProducts = async (req, res) => {
       refresh = 'false',
     } = req.query;
 
+    const allowRefresh = refresh === 'true' && req.user?.role === 'ADMIN';
     const data = await crawlerService.crawlProducts({
       category,
       page: Number(page) || 1,
@@ -43,7 +45,7 @@ const getProducts = async (req, res) => {
       tag,
       inStockOnly: inStockOnly === 'true',
       sort,
-      forceRefresh: refresh === 'true',
+      forceRefresh: allowRefresh,
     });
     return res.json(data);
   } catch (err) {
@@ -57,6 +59,9 @@ const getProducts = async (req, res) => {
 const getProductDetail = async (req, res) => {
   try {
     const { url, category = 'all' } = req.query;
+    if (!url || typeof url !== 'string') {
+      return res.status(400).json({ message: 'Thiếu đường dẫn sản phẩm hợp lệ.' });
+    }
     const detail = await crawlerService.crawlProductDetail(url, category);
     return res.json({ product: detail });
   } catch (err) {

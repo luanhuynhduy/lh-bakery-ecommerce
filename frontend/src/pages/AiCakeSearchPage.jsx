@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Button, Input, Select, Spin, Alert, Tag, Empty, message } from 'antd';
 import {
   SearchOutlined,
@@ -6,7 +6,6 @@ import {
   DeleteOutlined,
   GoogleOutlined,
   HighlightOutlined,
-  RobotOutlined,
 } from '@ant-design/icons';
 import { aiApi } from '../api/aiApi';
 import CakeShapedCard from '../components/product/CakeShapedCard';
@@ -45,6 +44,12 @@ export default function AiCakeSearchPage({
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -52,18 +57,25 @@ export default function AiCakeSearchPage({
       message.error('Vui lòng chọn file hình ảnh (JPG, PNG, WEBP).');
       return;
     }
+    if (file.size > 8 * 1024 * 1024) {
+      message.error('Ảnh tải lên tối đa 8MB.');
+      return;
+    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
   };
 
   const handleClearImage = (e) => {
     e.stopPropagation();
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(null);
     setPreviewUrl('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleResetAll = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(null);
     setPreviewUrl('');
     setDescName('');
@@ -93,7 +105,7 @@ export default function AiCakeSearchPage({
     } catch (err) {
       message.error(
         err.response?.data?.detail ||
-          'Không kết nối được AI Server (kiểm tra FastAPI cổng 8000 đã bật chưa).'
+          'Máy chủ AI đang khởi động hoặc tạm bận, vui lòng thử lại sau ít giây nhé!'
       );
     } finally {
       setLoading(false);
@@ -104,16 +116,15 @@ export default function AiCakeSearchPage({
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-5">
       {/* Header */}
       <div className="rounded-3xl border border-[#EAD8C7] bg-gradient-to-r from-[#FFF9F2] via-[#FCEEF1] to-[#F7E3D0] px-6 py-6">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/85 px-3 py-0.5 text-xs font-semibold text-[#C84357]">
-          <RobotOutlined />
-          Trợ lý AI đa phương thức • LH Bakery
+        <span className="inline-flex items-center rounded-full bg-white/85 px-3 py-0.5 text-xs font-semibold text-[#C84357]">
+          Tìm kiếm theo hình ảnh &amp; mô tả • LH Bakery
         </span>
         <h1 className="mt-2 font-serif text-2xl font-bold text-[#4A2C2A] sm:text-3xl">
-          Tìm bánh thông minh bằng Hình ảnh & Mô tả
+          Tìm Bánh Thông Minh Bằng Hình Ảnh &amp; Mô Tả
         </h1>
         <p className="mt-1 text-sm text-[#7A5B50]">
           Bạn có thể tải ảnh lên, nhập mô tả (tên, hương vị, màu sắc, kích thước) hoặc kết hợp cả
-          hai — kể cả khi thiếu thông tin, AI vẫn sẽ đề xuất mẫu bánh chuẩn nhất.
+          hai — kể cả khi thiếu thông tin, hệ thống vẫn sẽ đề xuất mẫu bánh phù hợp nhất.
         </p>
       </div>
 
@@ -242,7 +253,7 @@ export default function AiCakeSearchPage({
                 onClick={handleSearch}
                 className="!rounded-full !px-8 !font-semibold"
               >
-                AI phân tích & Đề xuất bánh
+                Tìm &amp; Đề xuất bánh
               </Button>
             </div>
           </div>
@@ -254,7 +265,7 @@ export default function AiCakeSearchPage({
         <div className="flex flex-col items-center justify-center py-16">
           <Spin size="large" />
           <p className="mt-3 font-serif text-base text-[#7A5B50]">
-            AI đang phân tích hình ảnh, màu sắc và mô tả...
+            Đang phân tích hình ảnh, màu sắc và mô tả...
           </p>
         </div>
       )}

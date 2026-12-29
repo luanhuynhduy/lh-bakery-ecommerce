@@ -1,99 +1,88 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Spin, message } from 'antd';
-import {
-  FireOutlined,
-  TagOutlined,
-  StarOutlined,
-  ArrowRightOutlined,
-  GiftOutlined,
-  CarOutlined,
-  CheckCircleOutlined,
-} from '@ant-design/icons';
+import { ArrowRightOutlined } from '@ant-design/icons';
 import { productApi } from '../api/productApi';
+import { siteApi } from '../api/siteApi';
 import CakeShapedCard from '../components/product/CakeShapedCard';
 import CakeStripBanner from '../components/common/CakeStripBanner';
 
-const PROMO_BANNERS = [
-  {
-    id: 'b1',
-    badge: 'LH Bakery • Ưu đãi đặc biệt',
-    title: 'Giảm đến 25% bộ sưu tập bánh kem tươi mỗi ngày',
-    desc: 'Cốt bánh bông lan mềm ẩm kết hợp kem tươi nhập khẩu ít ngọt, tặng kèm nến nghệ thuật & thiệp chúc mừng theo yêu cầu.',
-    ctaLabel: 'Khám phá ưu đãi',
-    targetTag: 'sale',
-    bgClass: 'from-[#FFF4EA] via-[#FDECEF] to-[#F7DEC8]',
+const DEFAULT_BANNER_CONFIG = {
+  themeKey: 'DEFAULT',
+  themeName: 'Thường ngày • LH Bakery',
+  festivalIcon: '🎂',
+  showAnnouncement: false,
+  festivalAnnouncement: '',
+  announcementBg: '#4A2C2A',
+  announcementTextColor: '#FFF7EE',
+  sideCard: {
+    badge: 'LH Bakery • Tươi mỗi ngày',
+    title: 'Chọn Chiếc Bánh Cho Dịp Đặc Biệt Hôm Nay',
+    desc: 'Bánh được làm mới trong ngày, ít ngọt vừa miệng và giao lạnh cẩn thận tại Bình Dương & TP.HCM.',
+    accentColor: '#C87D55',
+    primaryCtaLabel: 'Xem thực đơn',
+    primaryTargetTag: 'all',
+    secondaryCtaLabel: 'Săn bánh đang giảm giá',
+    secondaryTargetTag: 'sale',
   },
-  {
-    id: 'b2',
-    badge: 'Bánh mới ra lò • Lắng nghe - Hoàn thiện',
-    title: 'Hương vị bánh bắp & Cheese Cake thanh nhẹ chuẩn gu',
-    desc: 'Mỗi chiếc bánh được hoàn thiện tỉ mỉ trước khi giao để giữ trọn độ xốp mềm và hương thơm vani tự nhiên.',
-    ctaLabel: 'Xem bánh mới ngay',
-    targetTag: 'new',
-    bgClass: 'from-[#FCF5EB] via-[#F6ECE1] to-[#F4D9C6]',
-  },
-  {
-    id: 'b3',
-    badge: 'Đặt nhanh • Giao lạnh trong 2 giờ',
-    title: 'Hơn 100 mẫu bánh sinh nhật & tiệc trà sẵn sàng phục vụ',
-    desc: 'Tùy chọn viết chữ miễn phí lên mặt bánh và hộp quà cao cấp mang dấu ấn LH Bakery.',
-    ctaLabel: 'Xem mẫu bánh bán chạy',
-    targetTag: 'hot',
-    bgClass: 'from-[#FDF0F3] via-[#FFF6EE] to-[#F7DFD2]',
-  },
+  slides: [
+    {
+      id: 'b1',
+      enabled: true,
+      badge: 'Ưu đãi trong ngày',
+      title: 'Giảm đến 25% bộ sưu tập bánh kem tươi mỗi ngày',
+      desc: 'Cốt bánh bông lan mềm ẩm kết hợp kem tươi ít ngọt, tặng kèm nến & thiệp chúc mừng theo yêu cầu.',
+      ctaLabel: 'Xem bánh khuyến mãi',
+      targetTag: 'sale',
+      imageUrl: '',
+      showTextOverlay: true,
+      accentColor: '#C87D55',
+      overlayColor: '#2B1615',
+    },
+    {
+      id: 'b2',
+      enabled: true,
+      badge: 'Bánh mới ra lò',
+      title: 'Hương vị bánh bắp & Cheese Cake thanh nhẹ chuẩn gu',
+      desc: 'Mỗi chiếc bánh được hoàn thiện tỉ mỉ trước khi giao để giữ trọn độ xốp mềm và hương thơm tự nhiên.',
+      ctaLabel: 'Xem bánh mới',
+      targetTag: 'new',
+      imageUrl: '',
+      showTextOverlay: true,
+      accentColor: '#C87D55',
+      overlayColor: '#2B1615',
+    },
+    {
+      id: 'b3',
+      enabled: true,
+      badge: 'Giao lạnh trong 2 giờ',
+      title: 'Hơn 100 mẫu bánh sinh nhật & tiệc trà sẵn sàng phục vụ',
+      desc: 'Hỗ trợ viết chữ miễn phí lên mặt bánh và đóng hộp cẩn thận trước khi giao tận tay.',
+      ctaLabel: 'Xem mẫu bán chạy',
+      targetTag: 'hot',
+      imageUrl: '',
+      showTextOverlay: true,
+      accentColor: '#C87D55',
+      overlayColor: '#2B1615',
+    },
+  ],
+};
+
+const QUICK_CATEGORIES = [
+  { label: 'Bánh Kem Sinh Nhật', tag: 'all', desc: 'Kem tươi ít ngọt' },
+  { label: 'Mẫu Bán Chạy', tag: 'hot', desc: 'Đặt nhiều nhất tuần' },
+  { label: 'Đang Giảm Giá', tag: 'sale', desc: 'Ưu đãi lên đến 25%' },
+  { label: 'Bộ Sưu Tập Mới', tag: 'new', desc: 'Vừa ra lò hôm nay' },
 ];
 
-// Nút hình chiếc bánh kem có chữ "Tiếp tục" đặt ngay gần Banner
-function ContinueCakeButton({ totalCount, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group relative flex cursor-pointer flex-col items-center transition-transform duration-300 hover:scale-105 active:scale-95"
-      title="Nhấn để sang Trang Sản phẩm"
-    >
-      {/* Quả dâu & 2 bông kem đỉnh bánh */}
-      <div className="relative z-20 -mb-2.5 flex items-end gap-1.5">
-        <span className="h-4 w-5 rounded-t-full rounded-b-md border border-[#EED8C5] bg-gradient-to-b from-white to-[#FAE9D8]" />
-        <div className="relative flex items-center justify-center">
-          <span className="absolute -top-1.5 -left-1.5 h-2.5 w-3.5 -rotate-30 rounded-full bg-[#4F8A5B]" />
-          <span className="absolute -top-1.5 -right-1.5 h-2.5 w-3.5 rotate-30 rounded-full bg-[#5EA06C]" />
-          <span className="h-6 w-5 rounded-t-full rounded-b-[45%] bg-gradient-to-b from-[#FF5E73] to-[#C92A3E] shadow-sm" />
-        </div>
-        <span className="h-4 w-5 rounded-t-full rounded-b-md border border-[#EED8C5] bg-gradient-to-b from-white to-[#FAE9D8]" />
-      </div>
-
-      {/* Thân chiếc bánh chứa chữ "Tiếp tục" */}
-      <div className="relative z-10 w-52 overflow-hidden rounded-t-[30px] rounded-b-[18px] border-2 border-[#E3C1A3] bg-gradient-to-b from-[#FFFDF9] via-[#FDF2E6] to-[#F6DFC7] px-5 pt-7 pb-4 text-center shadow-[0_14px_30px_rgba(74,44,42,0.16)] transition-shadow group-hover:shadow-[0_18px_36px_rgba(200,125,85,0.32)]">
-        {/* Kem dâu chảy phía trên */}
-        <svg
-          viewBox="0 0 220 34"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute top-0 left-0 h-7 w-full"
-        >
-          <path
-            d="M0,0 L220,0 L220,14 Q202,30 184,15 Q166,5 148,21 Q130,32 110,14 Q90,5 72,21 Q54,32 36,15 Q18,5 0,16 Z"
-            fill="#F7C7D0"
-          />
-        </svg>
-
-        <div className="relative flex items-center justify-center gap-2 font-serif text-xl font-bold text-[#4A2C2A] transition group-hover:text-[#C84357]">
-          <span>Tiếp tục</span>
-          <ArrowRightOutlined className="text-base transition-transform duration-300 group-hover:translate-x-1.5" />
-        </div>
-        <div className="mt-1 text-[11px] font-semibold text-[#8C6B5E]">
-          Xem kho {totalCount > 0 ? `${totalCount}+` : '100+'} sản phẩm bánh
-        </div>
-      </div>
-
-      {/* Đĩa sứ nhỏ dưới đáy chiếc bánh nút bấm */}
-      <div className="-mt-1 h-3 w-58 rounded-full border border-[#DEC5AF] bg-gradient-to-r from-[#EAD5C0] via-white to-[#EAD5C0] shadow-sm" />
-    </button>
-  );
-}
-
-export default function HomePage({ onSelectProduct, onAddToCart, onGoToProducts }) {
+export default function HomePage({
+  onSelectProduct,
+  onAddToCart,
+  onGoToProducts,
+  onGoToMinigame,
+  onGoToCustomCake,
+}) {
   const [loading, setLoading] = useState(true);
+  const [bannerConfig, setBannerConfig] = useState(DEFAULT_BANNER_CONFIG);
   const [highlights, setHighlights] = useState({
     totalCatalogCount: 0,
     hotProducts: [],
@@ -104,13 +93,20 @@ export default function HomePage({ onSelectProduct, onAddToCart, onGoToProducts 
   const fetchHighlights = useCallback(async (refresh = false) => {
     setLoading(true);
     try {
-      const { data } = await productApi.getHighlights(refresh);
+      const [hlRes, bannerRes] = await Promise.all([
+        productApi.getHighlights(refresh),
+        siteApi.getBanners().catch(() => null),
+      ]);
+      const data = hlRes.data;
       setHighlights({
         totalCatalogCount: data.totalCatalogCount || 0,
         hotProducts: data.hotProducts || [],
         saleProducts: data.saleProducts || [],
         newProducts: data.newProducts || [],
       });
+      if (bannerRes?.data?.config) {
+        setBannerConfig(bannerRes.data.config);
+      }
     } catch (err) {
       message.error(err.response?.data?.message || 'Không tải được dữ liệu bánh nổi bật.');
     } finally {
@@ -122,117 +118,233 @@ export default function HomePage({ onSelectProduct, onAddToCart, onGoToProducts 
     fetchHighlights(false);
   }, [fetchHighlights]);
 
-  const renderSection = ({ title, subtitle, icon, accentColor, products, filterTag }) => {
+  const handleBannerTarget = (targetTag) => {
+    if (targetTag === 'minigame') {
+      onGoToMinigame?.();
+      return;
+    }
+    if (targetTag === 'custom-cake') {
+      onGoToCustomCake?.();
+      return;
+    }
+    onGoToProducts?.({ tag: targetTag || 'all' });
+  };
+
+  const activeSlides = useMemo(() => {
+    const slides = bannerConfig?.slides || DEFAULT_BANNER_CONFIG.slides;
+    const enabled = slides.filter((s) => s.enabled !== false);
+    return enabled.length > 0 ? enabled : slides;
+  }, [bannerConfig]);
+
+  const sideCard = bannerConfig?.sideCard || DEFAULT_BANNER_CONFIG.sideCard;
+  const sideAccent = sideCard.accentColor || '#C87D55';
+
+  const renderSection = ({
+    eyebrow,
+    title,
+    subtitle,
+    accentColor,
+    products,
+    filterTag,
+    tintedBg = false,
+  }) => {
     if (!products.length) return null;
     return (
-      <section className="mx-auto max-w-7xl px-5 py-9">
-        <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-[#EFE1D3] pb-4">
-          <div>
-            <div className="flex items-center gap-2">
+      <section className={tintedBg ? 'bg-[#F5ECE3]/60 py-11' : 'py-11'}>
+        <div className="mx-auto max-w-7xl px-5">
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-[#E8D9CA] pb-4">
+            <div>
               <span
-                className="flex h-8 w-8 items-center justify-center rounded-full text-sm text-white shadow-xs"
-                style={{ backgroundColor: accentColor }}
+                className="text-xs font-semibold tracking-wider uppercase"
+                style={{ color: accentColor }}
               >
-                {icon}
+                {eyebrow}
               </span>
-              <h2 className="font-serif text-2xl font-bold text-[#4A2C2A] sm:text-3xl">{title}</h2>
+              <h2 className="mt-1 font-serif text-2xl font-bold text-[#3F2722] sm:text-3xl">
+                {title}
+              </h2>
+              <p className="mt-1 text-sm text-[#7D6056]">{subtitle}</p>
             </div>
-            <p className="mt-1 text-sm text-[#8C6B5E]">{subtitle}</p>
+
+            <button
+              type="button"
+              onClick={() => onGoToProducts({ tag: filterTag })}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#DEC7B2] bg-white px-4 py-2 text-xs font-semibold text-[#5C3D35] transition hover:border-[#C87D55] hover:bg-[#C87D55] hover:text-white"
+            >
+              Xem tất cả
+              <ArrowRightOutlined />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onGoToProducts({ tag: filterTag })}
-            className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[#DFC7B2] bg-white px-4 py-2 text-xs font-semibold text-[#5C3D35] transition hover:border-[#C87D55] hover:bg-[#C87D55] hover:text-white"
-          >
-            Xem thêm tại Trang Sản phẩm
-            <ArrowRightOutlined />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-4">
-          {products.slice(0, 4).map((product) => (
-            <CakeShapedCard
-              key={product.id}
-              product={product}
-              onViewDetail={onSelectProduct}
-              onAddToCart={(p) => onAddToCart(p, 1)}
-            />
-          ))}
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {products.slice(0, 4).map((product) => (
+              <CakeShapedCard
+                key={product.id}
+                product={product}
+                onViewDetail={onSelectProduct}
+                onAddToCart={(p) => onAddToCart(p, 1)}
+              />
+            ))}
+          </div>
         </div>
       </section>
     );
   };
 
   return (
-    <div className="pb-14">
-      {/* BANNER QUẢNG CÁO LH BAKERY + NÚT CHIẾC BÁNH "TIẾP TỤC" */}
+    <div className="pb-12">
+      {/* THANH THÔNG BÁO LỄ HỘI (KHI ADMIN BẬT) */}
+      {bannerConfig?.showAnnouncement && bannerConfig?.festivalAnnouncement && (
+        <div
+          className="px-4 py-2 text-center text-xs font-semibold shadow-2xs sm:text-sm"
+          style={{
+            backgroundColor: bannerConfig.announcementBg || '#4A2C2A',
+            color: bannerConfig.announcementTextColor || '#FFF7EE',
+          }}
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-2">
+            <span>{bannerConfig.festivalAnnouncement}</span>
+          </div>
+        </div>
+      )}
+
+      {/* KHU VỰC MỞ ĐẦU: BANNER ẢNH BÁNH / LỄ HỘI + BẢNG CHỌN NHANH THỰC ĐƠN */}
       <section className="mx-auto max-w-7xl px-5 pt-6">
-        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-          {/* Cột trái: Slider Banner quảng cáo */}
-          {/* Cột trái: Dải ảnh bánh random sắc nét (tự đổi mỗi 7s) */}
-          <div className="lg:col-span-9">
+        <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-8 xl:col-span-9">
             <CakeStripBanner
               variant="home"
-              promoSlides={PROMO_BANNERS}
+              promoSlides={activeSlides}
               intervalMs={7000}
-              onPromoAction={(tag) => onGoToProducts({ tag })}
+              onPromoAction={handleBannerTarget}
               onCakeClick={onSelectProduct}
             />
           </div>
 
-          {/* Cột phải gần Banner: Hình chiếc bánh có chữ "Tiếp tục" */}
-          <div className="flex flex-col items-center justify-center rounded-[28px] border border-dashed border-[#E4C9B1] bg-gradient-to-b from-[#FFFBF6] to-[#FAF0E5] px-5 py-6 text-center lg:col-span-3 lg:min-h-[290px]">
-            <span className="mb-3 text-[11px] font-semibold tracking-widest text-[#9A7465] uppercase">
-              Vào thế giới bánh kem
-            </span>
-            <ContinueCakeButton
-              totalCount={highlights.totalCatalogCount}
-              onClick={() => onGoToProducts({ tag: 'all' })}
-            />
+          <div className="flex flex-col justify-between rounded-2xl border border-[#EAD9C8] bg-white p-6 shadow-[0_4px_20px_rgba(63,39,34,0.05)] lg:col-span-4 xl:col-span-3">
+            <div>
+              <span
+                className="inline-block rounded-md px-2.5 py-1 text-[11px] font-semibold"
+                style={{ backgroundColor: `${sideAccent}18`, color: sideAccent }}
+              >
+                {sideCard.badge}
+              </span>
+              <h2 className="mt-3 font-serif text-xl leading-snug font-bold text-[#3F2722]">
+                {sideCard.title}
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-[#7D6056]">{sideCard.desc}</p>
+            </div>
+
+            <div className="mt-5 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => handleBannerTarget(sideCard.primaryTargetTag || 'all')}
+                style={{ backgroundColor: sideAccent }}
+                className="flex w-full cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90"
+              >
+                <span>
+                  {sideCard.primaryCtaLabel || 'Xem thực đơn'}
+                  {sideCard.primaryTargetTag === 'all' &&
+                    ` (${highlights.totalCatalogCount > 0 ? `${highlights.totalCatalogCount}+` : '100+'} mẫu)`}
+                </span>
+                <ArrowRightOutlined />
+              </button>
+
+              {sideCard.secondaryCtaLabel && (
+                <button
+                  type="button"
+                  onClick={() => handleBannerTarget(sideCard.secondaryTargetTag || 'sale')}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[#EAD9C8] bg-[#FAF6F2] px-4 py-2.5 text-xs font-semibold text-[#5C3D35] transition hover:border-[#C87D55] hover:text-[#C87D55]"
+                >
+                  <span>{sideCard.secondaryCtaLabel}</span>
+                  <ArrowRightOutlined />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
+        {/* Dải chọn nhanh theo nhóm */}
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {QUICK_CATEGORIES.map((item) => (
+            <button
+              key={item.tag}
+              type="button"
+              onClick={() => onGoToProducts({ tag: item.tag })}
+              className="group cursor-pointer rounded-xl border border-[#EDE0D4] bg-white px-4 py-3 text-left transition hover:border-[#C87D55] hover:shadow-xs"
+            >
+              <div className="text-sm font-semibold text-[#3F2722] transition-colors group-hover:text-[#C87D55]">
+                {item.label}
+              </div>
+              <div className="mt-0.5 text-xs text-[#8C6B5E]">{item.desc}</div>
+            </button>
+          ))}
+        </div>
       </section>
 
-      {/* NỘI DUNG CHÍNH: CHỈ HIỂN THỊ BÁNH HOT, KHUYẾN MÃI & BÁNH MỚI */}
+      {/* NỘI DUNG CHÍNH: BÁNH HOT, KHUYẾN MÃI & BÁNH MỚI */}
       {loading ? (
         <div className="flex flex-col items-center justify-center py-24">
           <Spin size="large" />
-          <p className="mt-4 font-serif text-base text-[#7A5B50]">
-            Đang tuyển chọn những chiếc bánh nổi bật nhất của LH Bakery...
+          <p className="mt-4 text-sm text-[#7A5B50]">
+            Đang tải thực đơn bánh tươi hôm nay...
           </p>
         </div>
       ) : (
         <>
           {renderSection({
+            eyebrow: 'Được yêu thích nhất',
             title: 'Bánh Đang Hot',
-            subtitle: 'Những mẫu bánh được khách hàng LH Bakery yêu thích và đặt nhiều nhất tuần này',
-            icon: <FireOutlined />,
-            accentColor: '#E0485C',
+            subtitle: 'Những mẫu bánh được khách hàng đặt nhiều nhất trong tuần',
+            accentColor: '#C53048',
             products: highlights.hotProducts,
             filterTag: 'hot',
           })}
 
           {renderSection({
+            eyebrow: 'Ưu đãi ngọt ngào',
             title: 'Bánh Đang Khuyến Mãi',
-            subtitle: 'Săn ưu đãi ngọt ngào lên đến 25% — số lượng bánh tươi trong ngày có hạn',
-            icon: <TagOutlined />,
-            accentColor: '#C87D55',
+            subtitle: 'Giảm giá trực tiếp trên các mẫu bánh tươi làm mới trong ngày',
+            accentColor: '#B26943',
             products: highlights.saleProducts,
             filterTag: 'sale',
+            tintedBg: true,
           })}
 
           {renderSection({
+            eyebrow: 'Vừa cập nhật',
             title: 'Bánh Mới Ra Lò',
-            subtitle: 'Các thiết kế và hương vị mới nhất vừa cập nhật lên kệ LH Bakery',
-            icon: <StarOutlined />,
+            subtitle: 'Các hương vị và thiết kế mới nhất tại LH Bakery',
             accentColor: '#2F7A4D',
             products: highlights.newProducts,
             filterTag: 'new',
           })}
         </>
       )}
+
+      {/* CAM KẾT CỬA HÀNG */}
+      <section className="mx-auto mt-4 max-w-7xl px-5">
+        <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#EAD9C8] bg-white p-6 sm:grid-cols-3 sm:divide-x sm:divide-[#F0E4D8]">
+          <div className="sm:pr-6">
+            <div className="text-sm font-bold text-[#3F2722]">Làm tươi mỗi sáng</div>
+            <p className="mt-1 text-xs leading-relaxed text-[#7D6056]">
+              Không dùng bánh tồn qua ngày, cốt bánh bông lan mềm ẩm và kem tươi ít ngọt.
+            </p>
+          </div>
+          <div className="sm:px-6">
+            <div className="text-sm font-bold text-[#3F2722]">Nhận thiết kế theo mẫu</div>
+            <p className="mt-1 text-xs leading-relaxed text-[#7D6056]">
+              Tùy chọn kích thước, màu kem, lời chúc và gửi ảnh mẫu để tiệm báo giá riêng.
+            </p>
+          </div>
+          <div className="sm:pl-6">
+            <div className="text-sm font-bold text-[#3F2722]">Giao lạnh tận nơi</div>
+            <p className="mt-1 text-xs leading-relaxed text-[#7D6056]">
+              Miễn phí giao tại Thủ Dầu Một, Thuận An, Tân Uyên, Củ Chi và giao nhanh TP.HCM.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -21,4 +21,30 @@ export const adminApi = {
   confirmCodPayment: (id, received) =>
     axiosClient.post(`/admin/orders/${id}/confirm-cod-payment`, { received }),
   getRevenueStats: () => axiosClient.get('/admin/revenue'),
+  getRevenueForecast: () => axiosClient.post('/admin/revenue/forecast'),
+
+  // Duyệt bình luận bị AI gắn cờ & phản hồi bình luận mới nhất
+  getModerationReviews: () => axiosClient.get('/admin/reviews'),
+  toggleReviewLike: (id, liked) => axiosClient.patch(`/admin/reviews/${id}/like`, { liked }),
+  replyToReview: (id, reply) => axiosClient.post(`/admin/reviews/${id}/reply`, { reply }),
+  deleteReviewReply: (id) => axiosClient.delete(`/admin/reviews/${id}/reply`),
+  approveReview: (id) => axiosClient.post(`/admin/reviews/${id}/approve`),
+  deleteModerationReview: (id) => axiosClient.delete(`/admin/reviews/${id}`),
+
+  // Cấu hình Minigame, Voucher & Banner Lễ hội
+  getMinigameConfig: () => axiosClient.get('/admin/minigame-config'),
+  saveMinigameConfig: (payload) => axiosClient.put('/admin/minigame-config', payload),
+  resetMinigameConfig: () => axiosClient.post('/admin/minigame-config/reset'),
+
+  getVouchers: (params = {}) => axiosClient.get('/admin/vouchers', { params }),
+  createVoucherCampaign: (payload) => axiosClient.post('/admin/voucher-campaigns', payload),
+  updateVoucherCampaign: (id, payload) =>
+    axiosClient.put(`/admin/voucher-campaigns/${id}`, payload),
+  deleteVoucherCampaign: (id) => axiosClient.delete(`/admin/voucher-campaigns/${id}`),
+  distributeVouchers: (payload) => axiosClient.post('/admin/vouchers/distribute', payload),
+  revokeVoucher: (id) => axiosClient.delete(`/admin/vouchers/${id}`),
+
+  getBannerConfig: () => axiosClient.get('/admin/banner-config'),
+  saveBannerConfig: (payload) => axiosClient.put('/admin/banner-config', payload),
+  resetBannerConfig: () => axiosClient.post('/admin/banner-config/reset'),
 };

@@ -3,10 +3,13 @@ const reviewService = require('../services/review.service');
 const getReviews = async (req, res) => {
   try {
     const { url } = req.query;
-    if (!url) {
+    if (!url || typeof url !== 'string') {
       return res.status(400).json({ message: 'Thiếu đường dẫn sản phẩm.' });
     }
-    const data = await reviewService.getReviewsByProduct(url);
+    const data = await reviewService.getReviewsByProduct(url, {
+      viewerId: req.user?.id || null,
+      viewerRole: req.user?.role || null,
+    });
     return res.json(data);
   } catch (err) {
     console.error('Get reviews error:', err);
@@ -16,21 +19,39 @@ const getReviews = async (req, res) => {
 
 const addReview = async (req, res) => {
   try {
-    const { productUrl, productName, rating, content } = req.body;
+    const { productUrl, productName, rating, content } = req.body || {};
     if (!productUrl || !content) {
       return res.status(400).json({ message: 'Vui lòng nhập nội dung bình luận.' });
     }
-    const review = await reviewService.createReview({
+    const result = await reviewService.createReview({
       userId: req.user.id,
       productUrl,
       productName,
       rating,
       content,
     });
-    return res.status(201).json({ message: 'Cảm ơn bạn đã gửi bình luận!', review });
+
+    if (result.moderated) {
+      return res.status(201).json({
+        moderated: true,
+        status: result.status,
+        message:
+          'Bình luận của bạn đang được shop duyệt vì có dấu hiệu vi phạm tiêu chuẩn cộng đồng.',
+        review: result.review,
+      });
+    }
+
+    return res.status(201).json({
+      moderated: false,
+      status: result.status,
+      message: 'Cảm ơn bạn đã gửi bình luận!',
+      review: result.review,
+    });
   } catch (err) {
     console.error('Create review error:', err);
-    return res.status(err.statusCode || 500).json({ message: err.message || 'Không thể gửi bình luận.' });
+    return res
+      .status(err.statusCode || 500)
+      .json({ message: err.message || 'Không thể gửi bình luận.' });
   }
 };
 
@@ -43,7 +64,9 @@ const removeReview = async (req, res) => {
     });
     return res.json(result);
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message || 'Không thể xóa bình luận.' });
+    return res
+      .status(err.statusCode || 500)
+      .json({ message: err.message || 'Không thể xóa bình luận.' });
   }
 };
 

@@ -1,14 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Pagination, Select, Switch, Spin, Empty, message } from 'antd';
-import { FireOutlined, TagOutlined, StarOutlined } from '@ant-design/icons';
 import { productApi } from '../api/productApi';
 import CakeShapedCard from '../components/product/CakeShapedCard';
 
 const TAG_FILTERS = [
-  { key: 'all', label: 'Tất cả nhãn' },
-  { key: 'hot', label: 'Đang Hot', icon: <FireOutlined /> },
-  { key: 'sale', label: 'Khuyến mãi', icon: <TagOutlined /> },
-  { key: 'new', label: 'Bánh mới', icon: <StarOutlined /> },
+  { key: 'all', label: 'Tất cả' },
+  { key: 'hot', label: 'Đang Hot' },
+  { key: 'sale', label: 'Khuyến mãi' },
+  { key: 'new', label: 'Bánh mới' },
 ];
 
 export default function ProductListPage({
@@ -91,7 +90,7 @@ export default function ProductListPage({
           Thực đơn đầy đủ • LH Bakery
         </span>
         <h1 className="mt-1 font-serif text-3xl font-bold text-[#4A2C2A]">
-          Tất cả sản phẩm bánh kem
+          Tất Cả Sản Phẩm Bánh Kem
         </h1>
         <p className="mt-1 text-sm text-[#7A5B50]">
           Tìm thấy <strong className="text-[#4A2C2A]">{totalProducts}</strong> chiếc bánh phù hợp

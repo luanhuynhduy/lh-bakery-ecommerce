@@ -17,12 +17,15 @@ import {
   CheckCircleOutlined,
   GiftOutlined,
   CarOutlined,
-  CommentOutlined,
   DeleteOutlined,
   UserOutlined,
   SendOutlined,
+  HeartFilled,
+  HeartOutlined,
+  MessageOutlined,
 } from '@ant-design/icons';
 import { productApi } from '../api/productApi';
+import { adminApi } from '../api/adminApi';
 import CakeShapedCard from '../components/product/CakeShapedCard';
 
 const { TextArea } = Input;
@@ -30,12 +33,16 @@ const { TextArea } = Input;
 export default function ProductDetailPage({
   product,
   user,
+  adminUser,
   onBack,
   onSelectProduct,
   onAddToCart,
   onBuyNow,
   onQuickOrder,
 }) {
+  const isAdminViewer = Boolean(adminUser?.role === 'ADMIN');
+  const activeAccount = user || adminUser;
+  const effectiveSourceUrl = product?.sourceUrl || (product?.id ? `lh://product/${product.id}` : '');
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeImage, setActiveImage] = useState('');
@@ -52,12 +59,24 @@ export default function ProductDetailPage({
   const [ratingValue, setRatingValue] = useState(5);
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [moderatedNotice, setModeratedNotice] = useState('');
+  const [likingReviewId, setLikingReviewId] = useState(null);
+  const [replyingReviewId, setReplyingReviewId] = useState(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [submittingReplyId, setSubmittingReplyId] = useState(null);
+  const [approvingReviewId, setApprovingReviewId] = useState(null);
 
   const loadReviews = useCallback(async (sourceUrl) => {
-    if (!sourceUrl) return;
+    if (!sourceUrl) {
+      setReviewsData({ totalReviews: 0, averageRating: 0, reviews: [] });
+      setReviewsLoading(false);
+      return;
+    }
     setReviewsLoading(true);
     try {
-      const { data } = await productApi.getReviews(sourceUrl);
+      const { data } = await productApi.getReviews(sourceUrl, {
+        _useAdminToken: Boolean(adminUser?.role === 'ADMIN'),
+      });
       setReviewsData({
         totalReviews: data.totalReviews || 0,
         averageRating: data.averageRating || 0,
@@ -68,7 +87,7 @@ export default function ProductDetailPage({
     } finally {
       setReviewsLoading(false);
     }
-  }, []);
+  }, [adminUser?.role]);
 
   useEffect(() => {
     if (!product) return;
@@ -79,16 +98,30 @@ export default function ProductDetailPage({
     setDetail(null);
     setRatingValue(5);
     setCommentText('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setModeratedNotice('');
+    setReplyingReviewId(null);
+    setReplyDraft('');
 
-    if (!product.sourceUrl) {
+    const shouldScrollToReviews =
+      typeof window !== 'undefined' && sessionStorage.getItem('lh_scroll_to_reviews') === '1';
+    if (!shouldScrollToReviews) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      sessionStorage.removeItem('lh_scroll_to_reviews');
+      setTimeout(() => {
+        document.getElementById('product-reviews-section')?.scrollIntoView({ behavior: 'smooth' });
+      }, 350);
+    }
+
+    if (!effectiveSourceUrl) {
       setLoading(false);
+      setReviewsLoading(false);
       return;
     }
 
     setLoading(true);
     productApi
-      .getProductDetail(product.sourceUrl, product.category || 'all')
+      .getProductDetail(effectiveSourceUrl, product.category || 'all')
       .then((res) => {
         const d = res.data.product;
         setDetail(d);
@@ -107,8 +140,8 @@ export default function ProductDetailPage({
       })
       .finally(() => setLoading(false));
 
-    loadReviews(product.sourceUrl);
-  }, [product, loadReviews]);
+    loadReviews(effectiveSourceUrl);
+  }, [product, effectiveSourceUrl, loadReviews]);
 
   if (!product) return null;
 
@@ -155,6 +188,10 @@ export default function ProductDetailPage({
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
+    if (!activeAccount) {
+      message.warning('Vui lòng đăng nhập tài khoản để gửi bình luận.');
+      return;
+    }
     if (!commentText.trim()) {
       message.warning('Vui lòng nhập nội dung bình luận trước khi gửi.');
       return;
@@ -162,13 +199,29 @@ export default function ProductDetailPage({
 
     setSubmittingComment(true);
     try {
-      const { data } = await productApi.createReview({
-        productUrl: product.sourceUrl,
-        productName: displayName,
-        rating: ratingValue,
-        content: commentText.trim(),
-      });
-      message.success(data.message || 'Đã gửi bình luận thành công!');
+      const useAdminForSubmit = !user && Boolean(adminUser?.role === 'ADMIN');
+      const { data } = await productApi.createReview(
+        {
+          productUrl: effectiveSourceUrl,
+          productName: displayName,
+          rating: ratingValue,
+          content: commentText.trim(),
+        },
+        { _useAdminToken: useAdminForSubmit }
+      );
+      if (data.moderated || data.status === 'PENDING_REVIEW') {
+        const noticeText =
+          data.message ||
+          'Bình luận của bạn đang được shop duyệt vì có hành vi vi phạm tiêu chuẩn cộng đồng.';
+        setModeratedNotice(noticeText);
+        message.warning({
+          content: noticeText,
+          duration: 6,
+        });
+      } else {
+        setModeratedNotice('');
+        message.success(data.message || 'Đã gửi bình luận thành công!');
+      }
       setCommentText('');
       setRatingValue(5);
       await loadReviews(product.sourceUrl);
@@ -181,11 +234,98 @@ export default function ProductDetailPage({
 
   const handleDeleteReview = async (reviewId) => {
     try {
-      await productApi.deleteReview(reviewId);
+      if (isAdminViewer) {
+        await adminApi.deleteModerationReview(reviewId);
+      } else {
+        await productApi.deleteReview(reviewId);
+      }
       message.success('Đã xóa bình luận.');
-      await loadReviews(product.sourceUrl);
+      await loadReviews(effectiveSourceUrl);
     } catch (err) {
       message.error(err.response?.data?.message || 'Không thể xóa bình luận.');
+    }
+  };
+
+  const handleToggleAdminLike = async (rev) => {
+    setLikingReviewId(rev.id);
+    try {
+      const { data } = await adminApi.toggleReviewLike(rev.id, !rev.adminLiked);
+      const nextLiked = Boolean(data.adminLiked);
+      setReviewsData((prev) => ({
+        ...prev,
+        reviews: prev.reviews.map((r) => (r.id === rev.id ? { ...r, adminLiked: nextLiked } : r)),
+      }));
+      message.success(data.message || (nextLiked ? 'Đã thả tim bình luận.' : 'Đã bỏ thả tim.'));
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể thả tim bình luận.');
+    } finally {
+      setLikingReviewId(null);
+    }
+  };
+
+  const handleSubmitAdminReply = async (reviewId) => {
+    const cleanReply = replyDraft.trim();
+    if (!cleanReply) {
+      message.warning('Vui lòng nhập nội dung phản hồi trước khi gửi.');
+      return;
+    }
+    setSubmittingReplyId(reviewId);
+    try {
+      const { data } = await adminApi.replyToReview(reviewId, cleanReply);
+      setReviewsData((prev) => ({
+        ...prev,
+        reviews: prev.reviews.map((r) =>
+          r.id === reviewId
+            ? {
+                ...r,
+                adminReply: data.adminReply || cleanReply,
+                adminRepliedAt: data.adminRepliedAt || new Date().toISOString(),
+              }
+            : r
+        ),
+      }));
+      setReplyingReviewId(null);
+      setReplyDraft('');
+      message.success(data.message || 'Đã gửi phản hồi.');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể gửi phản hồi.');
+    } finally {
+      setSubmittingReplyId(null);
+    }
+  };
+
+  const handleDeleteAdminReply = async (reviewId) => {
+    setSubmittingReplyId(reviewId);
+    try {
+      await adminApi.deleteReviewReply(reviewId);
+      setReviewsData((prev) => ({
+        ...prev,
+        reviews: prev.reviews.map((r) =>
+          r.id === reviewId ? { ...r, adminReply: null, adminRepliedAt: null } : r
+        ),
+      }));
+      if (replyingReviewId === reviewId) {
+        setReplyingReviewId(null);
+        setReplyDraft('');
+      }
+      message.success('Đã xóa phản hồi.');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể xóa phản hồi.');
+    } finally {
+      setSubmittingReplyId(null);
+    }
+  };
+
+  const handleApprovePendingReview = async (reviewId) => {
+    setApprovingReviewId(reviewId);
+    try {
+      const { data } = await adminApi.approveReview(reviewId);
+      message.success(data.message || 'Đã duyệt hiển thị bình luận.');
+      await loadReviews(product.sourceUrl);
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể duyệt bình luận.');
+    } finally {
+      setApprovingReviewId(null);
     }
   };
 
@@ -443,23 +583,21 @@ export default function ProductDetailPage({
       </section>
 
       {/* KHỐI 2: MỤC BÌNH LUẬN & ĐÁNH GIÁ KHÁCH HÀNG (LƯU POSTGRESQL) */}
-      <section className="mt-10 rounded-[32px] border border-[#EAD8C7] bg-white/95 p-6 shadow-[0_14px_36px_rgba(74,44,42,0.06)] sm:p-9">
+      <section
+        id="product-reviews-section"
+        className="mt-10 rounded-[32px] border border-[#EAD8C7] bg-white/95 p-6 shadow-[0_14px_36px_rgba(74,44,42,0.06)] sm:p-9"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#EFE1D3] pb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#C87D55] text-white">
-              <CommentOutlined />
-            </span>
-            <div>
-              <h2 className="font-serif text-2xl font-bold text-[#4A2C2A]">
-                Bình luận & Đánh giá ({reviewsData.totalReviews})
-              </h2>
-              <p className="text-xs text-[#8C6B5E]">
-                Chia sẻ cảm nhận về hương vị để LH Bakery lắng nghe và hoàn thiện mỗi ngày
-              </p>
-            </div>
+          <div>
+            <h2 className="font-serif text-2xl font-bold text-[#4A2C2A]">
+              Bình Luận &amp; Đánh Giá ({reviewsData.totalReviews})
+            </h2>
+            <p className="text-xs text-[#8C6B5E]">
+              Chia sẻ cảm nhận về hương vị để LH Bakery lắng nghe và hoàn thiện mỗi ngày
+            </p>
           </div>
 
-          {reviewsData.totalReviews > 0 && (
+          {reviewsData.averageRating > 0 && (
             <div className="flex items-center gap-3 rounded-2xl bg-[#FCF7F1] px-4 py-2">
               <span className="font-price text-3xl font-bold italic text-[#C53048]">
                 {reviewsData.averageRating}
@@ -484,10 +622,10 @@ export default function ProductDetailPage({
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              {user?.avatarUrl ? (
+              {activeAccount?.avatarUrl ? (
                 <img
-                  src={user.avatarUrl}
-                  alt={user.fullName}
+                  src={activeAccount.avatarUrl}
+                  alt={activeAccount.fullName}
                   className="h-9 w-9 rounded-full border border-[#DFC7B2] object-cover"
                 />
               ) : (
@@ -496,10 +634,19 @@ export default function ProductDetailPage({
                 </span>
               )}
               <div>
-                <div className="text-sm font-bold text-[#4A2C2A]">
-                  {user?.fullName || 'Khách hàng'}
+                <div className="flex items-center gap-2 text-sm font-bold text-[#4A2C2A]">
+                  <span>{activeAccount?.fullName || 'Khách hàng'}</span>
+                  {isAdminViewer && (
+                    <span className="rounded-full bg-[#4A2C2A] px-2 py-0.5 text-[10px] font-medium text-[#FFF7EE]">
+                      Quản trị viên
+                    </span>
+                  )}
                 </div>
-                <div className="text-[11px] text-[#8C6B5E]">Đánh giá chiếc bánh này</div>
+                <div className="text-[11px] text-[#8C6B5E]">
+                  {isAdminViewer
+                    ? 'Có thể đăng bình luận mới hoặc thả tim, trả lời trực tiếp bên dưới'
+                    : 'Đánh giá chiếc bánh này'}
+                </div>
               </div>
             </div>
 
@@ -536,6 +683,12 @@ export default function ProductDetailPage({
           </div>
         </form>
 
+        {moderatedNotice && (
+          <div className="mt-4 rounded-2xl border border-[#F5B7B1] bg-[#FDEDEC] px-4 py-3 text-xs font-semibold text-[#922B21]">
+            {moderatedNotice}
+          </div>
+        )}
+
         {/* Danh sách bình luận */}
         <div className="mt-6">
           {reviewsLoading ? (
@@ -549,11 +702,17 @@ export default function ProductDetailPage({
           ) : (
             <div className="space-y-4">
               {reviewsData.reviews.map((rev) => {
-                const canDelete = user && (user.id === rev.user?.id || user.role === 'ADMIN');
+                const canDelete = Boolean(isAdminViewer || (user && user.id === rev.user?.id));
+                const isPendingReview = rev.status === 'PENDING_REVIEW';
+                const isReplyingHere = replyingReviewId === rev.id;
                 return (
                   <div
                     key={rev.id}
-                    className="rounded-2xl border border-[#F0E3D6] bg-[#FFFDF9] p-4 transition hover:border-[#DFC3AB]"
+                    className={
+                      isPendingReview
+                        ? 'rounded-2xl border border-dashed border-[#DDD6CE] bg-[#F2EFEA]/85 p-4 opacity-75 transition hover:opacity-95'
+                        : 'rounded-2xl border border-[#F0E3D6] bg-[#FFFDF9] p-4 transition hover:border-[#DFC3AB]'
+                    }
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
@@ -561,27 +720,64 @@ export default function ProductDetailPage({
                           <img
                             src={rev.user.avatarUrl}
                             alt={rev.user.fullName}
-                            className="h-10 w-10 rounded-full object-cover"
+                            className={`h-10 w-10 rounded-full object-cover ${isPendingReview ? 'grayscale opacity-75' : ''}`}
                           />
                         ) : (
-                          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5E4D5] text-sm font-bold text-[#7D4B2A]">
+                          <span
+                            className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold ${
+                              isPendingReview
+                                ? 'bg-[#E5DFD8] text-[#8A7D75]'
+                                : 'bg-[#F5E4D5] text-[#7D4B2A]'
+                            }`}
+                          >
                             {(rev.user?.fullName || 'K').charAt(0).toUpperCase()}
                           </span>
                         )}
 
                         <div>
-                          <div className="text-sm font-bold text-[#4A2C2A]">
-                            {rev.user?.fullName || 'Khách hàng'}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`text-sm font-bold ${
+                                isPendingReview ? 'text-[#7C7069]' : 'text-[#4A2C2A]'
+                              }`}
+                            >
+                              {rev.user?.fullName || 'Khách hàng'}
+                            </span>
+                            {rev.user?.role === 'ADMIN' && (
+                              <span className="rounded-full bg-[#4A2C2A] px-2 py-0.5 text-[10px] font-medium text-[#FFF7EE]">
+                                Quản trị viên
+                              </span>
+                            )}
+                            {isPendingReview && (
+                              <Tag
+                                className="!m-0 !rounded-full !border-[#D7CFC7] !bg-[#E9E4DE] !text-[10px] !text-[#7D716A]"
+                                title={rev.moderationReason || 'Vi phạm tiêu chuẩn cộng đồng'}
+                              >
+                                Đang chờ shop duyệt
+                              </Tag>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <Rate
                               disabled
                               value={rev.rating}
-                              style={{ fontSize: 12, color: '#E09F5A' }}
+                              style={{
+                                fontSize: 12,
+                                color: isPendingReview ? '#CBBDB2' : '#E09F5A',
+                              }}
                             />
-                            <span className="text-[11px] text-[#9A7A6D]">
+                            <span
+                              className={`text-[11px] ${
+                                isPendingReview ? 'text-[#9B9088]' : 'text-[#9A7A6D]'
+                              }`}
+                            >
                               {new Date(rev.createdAt).toLocaleString('vi-VN')}
                             </span>
+                            {rev.adminLiked && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#FADBD8] bg-[#FFF2F2] px-2 py-0.5 text-[10px] font-semibold text-[#D9384D]">
+                                <HeartFilled /> Shop đã thả tim
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -604,9 +800,144 @@ export default function ProductDetailPage({
                       )}
                     </div>
 
-                    <p className="mt-3 pl-13 text-sm leading-relaxed text-[#5A3F36]">
+                    <p
+                      className={`mt-3 pl-13 text-sm leading-relaxed ${
+                        isPendingReview ? 'italic text-[#7D716A]' : 'text-[#5A3F36]'
+                      }`}
+                    >
                       {rev.content}
                     </p>
+
+                    {isAdminViewer && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-13">
+                        <Button
+                          size="small"
+                          loading={likingReviewId === rev.id}
+                          icon={rev.adminLiked ? <HeartFilled /> : <HeartOutlined />}
+                          onClick={() => handleToggleAdminLike(rev)}
+                          className={`!rounded-full !text-xs ${
+                            rev.adminLiked
+                              ? '!border-[#F5B7B1] !bg-[#FFF2F2] !text-[#D9384D]'
+                              : '!border-[#E4CEBA] !text-[#6E4D42]'
+                          }`}
+                        >
+                          {rev.adminLiked ? 'Đã thả tim' : 'Thả tim'}
+                        </Button>
+
+                        <Button
+                          size="small"
+                          icon={<MessageOutlined />}
+                          onClick={() => {
+                            if (isReplyingHere) {
+                              setReplyingReviewId(null);
+                              setReplyDraft('');
+                            } else {
+                              setReplyingReviewId(rev.id);
+                              setReplyDraft(rev.adminReply || '');
+                            }
+                          }}
+                          className="!rounded-full !border-[#E4CEBA] !text-xs !text-[#6E4D42]"
+                        >
+                          {rev.adminReply ? 'Sửa phản hồi' : 'Phản hồi'}
+                        </Button>
+
+                        {isPendingReview && (
+                          <Button
+                            size="small"
+                            type="primary"
+                            loading={approvingReviewId === rev.id}
+                            icon={<CheckCircleOutlined />}
+                            onClick={() => handleApprovePendingReview(rev.id)}
+                            className="!rounded-full !text-xs"
+                          >
+                            Duyệt hiển thị
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {isAdminViewer && isReplyingHere && (
+                      <div className="mt-3 ml-10 rounded-xl border border-[#E5D3C3] bg-[#FCF7F1] p-3">
+                        <div className="mb-1.5 text-xs font-medium text-[#5C4A42]">
+                          Phản hồi của cửa hàng cho {rev.user?.fullName || 'khách hàng'}
+                        </div>
+                        <TextArea
+                          rows={2}
+                          maxLength={500}
+                          value={replyDraft}
+                          onChange={(e) => setReplyDraft(e.target.value)}
+                          placeholder="Nhập nội dung phản hồi..."
+                          className="!rounded-lg !border-[#E4CEBA] !bg-white !text-xs"
+                        />
+                        <div className="mt-2 flex justify-end gap-2">
+                          <Button
+                            size="small"
+                            onClick={() => {
+                              setReplyingReviewId(null);
+                              setReplyDraft('');
+                            }}
+                          >
+                            Hủy
+                          </Button>
+                          <Button
+                            size="small"
+                            type="primary"
+                            loading={submittingReplyId === rev.id}
+                            icon={<SendOutlined />}
+                            onClick={() => handleSubmitAdminReply(rev.id)}
+                          >
+                            Gửi phản hồi
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {rev.adminReply && !isReplyingHere && (
+                      <div className="mt-3 ml-10 rounded-xl border border-[#EFE1D3] bg-[#FCF7F1] px-3.5 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-[#4A2C2A] px-2 py-0.5 text-[10px] font-bold text-[#FFF7EE]">
+                              LH Bakery
+                            </span>
+                            <span className="font-semibold text-[#6E4D42]">Phản hồi từ tiệm</span>
+                            {rev.adminRepliedAt && (
+                              <span className="text-[11px] text-[#9A7A6D]">
+                                {new Date(rev.adminRepliedAt).toLocaleString('vi-VN')}
+                              </span>
+                            )}
+                          </div>
+
+                          {isAdminViewer && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingReviewId(rev.id);
+                                  setReplyDraft(rev.adminReply || '');
+                                }}
+                                className="cursor-pointer text-[11px] text-[#8F4A24] hover:underline"
+                              >
+                                Sửa
+                              </button>
+                              <Popconfirm
+                                title="Xóa phản hồi này?"
+                                okText="Xóa"
+                                cancelText="Hủy"
+                                onConfirm={() => handleDeleteAdminReply(rev.id)}
+                              >
+                                <button
+                                  type="button"
+                                  className="cursor-pointer text-[11px] text-[#B02A37] hover:underline"
+                                >
+                                  Xóa
+                                </button>
+                              </Popconfirm>
+                            </div>
+                          )}
+                        </div>
+                        <p className="mt-1.5 text-sm text-[#4A2C2A]">{rev.adminReply}</p>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -623,7 +954,7 @@ export default function ProductDetailPage({
               Gợi ý dành riêng cho bạn
             </span>
             <h2 className="mt-1 font-serif text-2xl font-bold text-[#4A2C2A] sm:text-3xl">
-              Các sản phẩm liên quan
+              Các Sản Phẩm Liên Quan
             </h2>
           </div>
 

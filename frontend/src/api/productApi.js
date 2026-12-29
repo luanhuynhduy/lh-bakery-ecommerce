@@ -28,7 +28,7 @@ export const productApi = {
   },
   getProductDetail: (url, category = 'all') =>
     axiosClient.get('/products/detail', { params: { url, category } }),
-  getReviews: (url) => axiosClient.get('/products/reviews', { params: { url } }),
-  createReview: (payload) => axiosClient.post('/products/reviews', payload),
-  deleteReview: (id) => axiosClient.delete(`/products/reviews/${id}`),
+  getReviews: (url, config = {}) => axiosClient.get('/products/reviews', { ...config, params: { url } }),
+  createReview: (payload, config = {}) => axiosClient.post('/products/reviews', payload, config),
+  deleteReview: (id, config = {}) => axiosClient.delete(`/products/reviews/${id}`, config),
 };

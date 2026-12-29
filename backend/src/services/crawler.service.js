@@ -20,12 +20,28 @@ const CORE_CATEGORIES = [
 ];
 
 const cacheStore = new Map();
+const inFlightPools = new Map();
 const CACHE_TTL_MS = 10 * 60 * 1000;
+const EMPTY_BACKOFF_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
 const MIN_ALL_PRODUCTS = 130;
+
+const setCacheBounded = (key, entry) => {
+  if (cacheStore.has(key)) {
+    cacheStore.delete(key);
+  }
+  cacheStore.set(key, entry);
+  if (cacheStore.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = cacheStore.keys().next().value;
+    if (oldestKey) cacheStore.delete(oldestKey);
+  }
+};
 
 const httpClient = axios.create({
   timeout: 18000,
-  httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+  httpsAgent: new https.Agent({
+    rejectUnauthorized: process.env.CRAWLER_INSECURE_TLS !== 'true',
+  }),
   headers: {
     'User-Agent':
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -392,91 +408,186 @@ const crawlUrlBatch = async (tasks, targetLimit = 180) => {
   return merged;
 };
 
+const syncProductsWithDb = async (rawProducts = [], categoryFilter = 'all') => {
+  let merged = [...rawProducts];
+  try {
+    if (!prisma.product) return merged;
+    const dbProducts = await prisma.product.findMany();
+    const dbMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+    const deriveTagFlags = (badge = '', existing = {}) => {
+      const b = String(badge || '').toUpperCase();
+      return {
+        isHot: b === 'HOT' ? true : Boolean(existing.isHot),
+        isSale: b.includes('SALE') || b.includes('%') ? true : Boolean(existing.isSale),
+        isNew: b === 'NEW' ? true : Boolean(existing.isNew),
+      };
+    };
+
+    const synced = [];
+    const seenIds = new Set();
+
+    for (const item of rawProducts) {
+      const override = dbMap.get(item.id);
+      if (override) {
+        seenIds.add(item.id);
+        if (override.isDeleted) continue;
+        const badge = override.badge || '';
+        synced.push({
+          ...item,
+          name: override.name,
+          category: override.category,
+          categoryLabel: override.categoryLabel,
+          priceNumber: override.priceNumber,
+          priceText: override.priceText,
+          stock: override.stock,
+          isOutOfStock: override.stock <= 0,
+          badge,
+          ...deriveTagFlags(badge, item),
+          image: override.image || item.image,
+          sourceUrl: override.sourceUrl || item.sourceUrl || `lh://product/${override.id}`,
+        });
+      } else {
+        synced.push(item);
+      }
+    }
+
+    for (const p of dbProducts) {
+      if (seenIds.has(p.id) || p.isDeleted) continue;
+      if (categoryFilter !== 'all' && p.category !== categoryFilter) continue;
+      const badge = p.badge || 'NEW';
+      synced.unshift({
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        categoryLabel: p.categoryLabel,
+        priceNumber: p.priceNumber,
+        priceText: p.priceText,
+        stock: p.stock,
+        isOutOfStock: p.stock <= 0,
+        badge,
+        ...deriveTagFlags(badge, {}),
+        image: p.image,
+        sourceUrl: p.sourceUrl || `lh://product/${p.id}`,
+      });
+    }
+
+    merged = synced;
+  } catch (syncErr) {
+    console.error('Lỗi đồng bộ bảng Product (dùng tạm dữ liệu gốc):', syncErr.message);
+  }
+  return merged;
+};
+
 const loadCategoryPool = async (categoryKey, forceRefresh = false) => {
   const catObj = CORE_CATEGORIES.find((c) => c.key === categoryKey) || CORE_CATEGORIES[0];
   const cacheKey = `pool:${catObj.key}`;
   const cached = cacheStore.get(cacheKey);
+  const ttl = cached?.isEmpty ? EMPTY_BACKOFF_MS : CACHE_TTL_MS;
 
-  if (!forceRefresh && cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+  if (!forceRefresh && cached && Date.now() - cached.ts < ttl) {
     return { ...cached.data, fromCache: true };
   }
 
-  let products = [];
+  // Chống cache stampede: gộp nhiều request đồng thời vào cùng 1 promise
+  if (!forceRefresh && inFlightPools.has(cacheKey)) {
+    return inFlightPools.get(cacheKey);
+  }
 
-  if (catObj.key === 'all') {
-    products = await tryFetchWooStoreApi([1, 2]);
+  const fetchPromise = (async () => {
+    let products = [];
+    try {
+      if (catObj.key === 'all') {
+        products = await tryFetchWooStoreApi([1, 2]);
 
-    if (products.length < MIN_ALL_PRODUCTS) {
-      const tasks = [];
-      for (let p = 1; p <= 8; p += 1) {
-        tasks.push({
-          url: p === 1
-            ? `${BASE_URL}/danh-muc-san-pham/san-pham/banh-kem/`
-            : `${BASE_URL}/danh-muc-san-pham/san-pham/banh-kem/page/${p}/`,
-          categoryKey: 'banh-kem',
-          categoryLabel: 'Bánh Kem',
-        });
-      }
+        if (products.length < MIN_ALL_PRODUCTS) {
+          const tasks = [];
+          for (let p = 1; p <= 8; p += 1) {
+            tasks.push({
+              url:
+                p === 1
+                  ? `${BASE_URL}/danh-muc-san-pham/san-pham/banh-kem/`
+                  : `${BASE_URL}/danh-muc-san-pham/san-pham/banh-kem/page/${p}/`,
+              categoryKey: 'banh-kem',
+              categoryLabel: 'Bánh Kem',
+            });
+          }
 
-      for (let p = 1; p <= 3; p += 1) {
-        tasks.push({
-          url: p === 1
-            ? `${BASE_URL}/danh-muc-san-pham/san-pham/banh-bap/`
-            : `${BASE_URL}/danh-muc-san-pham/san-pham/banh-bap/page/${p}/`,
-          categoryKey: 'banh-bap',
-          categoryLabel: 'Bánh Bắp',
-        });
-      }
+          for (let p = 1; p <= 3; p += 1) {
+            tasks.push({
+              url:
+                p === 1
+                  ? `${BASE_URL}/danh-muc-san-pham/san-pham/banh-bap/`
+                  : `${BASE_URL}/danh-muc-san-pham/san-pham/banh-bap/page/${p}/`,
+              categoryKey: 'banh-bap',
+              categoryLabel: 'Bánh Bắp',
+            });
+          }
 
-      const extraCats = CORE_CATEGORIES.filter(
-        (c) => !['all', 'banh-kem', 'banh-bap'].includes(c.key)
-      );
-      extraCats.forEach((cat) => {
-        tasks.push({ url: cat.url, categoryKey: cat.key, categoryLabel: cat.label });
-        tasks.push({ url: `${cat.url}page/2/`, categoryKey: cat.key, categoryLabel: cat.label });
-      });
+          const extraCats = CORE_CATEGORIES.filter(
+            (c) => !['all', 'banh-kem', 'banh-bap'].includes(c.key)
+          );
+          extraCats.forEach((cat) => {
+            tasks.push({ url: cat.url, categoryKey: cat.key, categoryLabel: cat.label });
+            tasks.push({ url: `${cat.url}page/2/`, categoryKey: cat.key, categoryLabel: cat.label });
+          });
 
-      const htmlProducts = await crawlUrlBatch(tasks, 160);
-      const seen = new Set(products.map((p) => p.sourceUrl));
-      htmlProducts.forEach((p) => {
-        if (!seen.has(p.sourceUrl)) {
-          seen.add(p.sourceUrl);
-          products.push(p);
+          const htmlProducts = await crawlUrlBatch(tasks, 160);
+          const seen = new Set(products.map((p) => p.sourceUrl));
+          htmlProducts.forEach((p) => {
+            if (!seen.has(p.sourceUrl)) {
+              seen.add(p.sourceUrl);
+              products.push(p);
+            }
+          });
         }
-      });
+      } else {
+        const maxPages = catObj.key === 'banh-kem' ? 6 : 3;
+        const tasks = [];
+        for (let p = 1; p <= maxPages; p += 1) {
+          tasks.push({
+            url: p === 1 ? catObj.url : `${catObj.url}page/${p}/`,
+            categoryKey: catObj.key,
+            categoryLabel: catObj.label,
+          });
+        }
+        products = await crawlUrlBatch(tasks, 120);
+      }
+    } catch (err) {
+      console.warn(`[Crawler] Lỗi tải danh mục ${catObj.key}:`, err.message);
     }
-  } else {
-    const maxPages = catObj.key === 'banh-kem' ? 6 : 3;
-    const tasks = [];
-    for (let p = 1; p <= maxPages; p += 1) {
-      tasks.push({
-        url: p === 1 ? catObj.url : `${catObj.url}page/${p}/`,
-        categoryKey: catObj.key,
-        categoryLabel: catObj.label,
-      });
+
+    // Nếu crawl lỗi/rỗng trên cloud -> ưu tiên trả về stale cache nếu có
+    if (products.length === 0 && cached?.data?.products?.length > 0) {
+      setCacheBounded(cacheKey, { ts: Date.now(), data: cached.data, isEmpty: false });
+      return { ...cached.data, fromCache: true };
     }
-    products = await crawlUrlBatch(tasks, 120);
-  }
 
-  const data = {
-    category: catObj.key,
-    categoryLabel: catObj.label,
-    products,
-    crawledAt: new Date().toISOString(),
-  };
+    const data = {
+      category: catObj.key,
+      categoryLabel: catObj.label,
+      products,
+      crawledAt: new Date().toISOString(),
+    };
 
-  if (products.length > 0) {
-    cacheStore.set(cacheKey, { ts: Date.now(), data });
+    setCacheBounded(cacheKey, { ts: Date.now(), data, isEmpty: products.length === 0 });
+    return { ...data, fromCache: false };
+  })();
+
+  inFlightPools.set(cacheKey, fetchPromise);
+  try {
+    return await fetchPromise;
+  } finally {
+    inFlightPools.delete(cacheKey);
   }
-  return { ...data, fromCache: false };
 };
 
 const getCategories = async () => CORE_CATEGORIES.map(({ key, label }) => ({ key, label }));
 
-// Lấy danh sách nổi bật cho Trang chủ: Hot, Khuyến mãi, Bánh mới
+// Lấy danh sách nổi bật cho Trang chủ: Hot, Khuyến mãi, Bánh mới (có đồng bộ bảng Product)
 const getHomeHighlights = async (forceRefresh = false) => {
   const pool = await loadCategoryPool('all', forceRefresh);
-  const all = pool.products;
+  const all = await syncProductsWithDb(pool.products, 'all');
 
   // Ưu tiên đưa bánh còn hàng lên trước ở Trang chủ
   const sortInStockFirst = (list) =>
@@ -515,65 +626,11 @@ const crawlProducts = async ({
   const pool = await loadCategoryPool(targetCategory, forceRefresh);
 
   // Đồng bộ sản phẩm thêm mới / sửa / xóa / cập nhật tồn kho từ trang Admin
-  let merged = [...pool.products]; // Đổi allProducts thành đúng tên mảng bánh gốc trong file của bạn nếu khác
+  const merged = await syncProductsWithDb(pool.products, category);
 
-try {
-  if (prisma.product) {
-    const dbProducts = await prisma.product.findMany();
-    const dbMap = new Map(dbProducts.map((p) => [p.id, p]));
+  let filtered = merged;
 
-    const synced = [];
-    const seenIds = new Set();
-
-    for (const item of pool.products) {
-      const override = dbMap.get(item.id);
-      if (override) {
-        seenIds.add(item.id);
-        if (override.isDeleted) continue;
-        synced.push({
-          ...item,
-          name: override.name,
-          category: override.category,
-          categoryLabel: override.categoryLabel,
-          priceNumber: override.priceNumber,
-          priceText: override.priceText,
-          stock: override.stock,
-          isOutOfStock: override.stock <= 0,
-          badge: override.badge || '',
-          image: override.image || item.image,
-        });
-      } else {
-        synced.push(item);
-      }
-    }
-
-    for (const p of dbProducts) {
-      if (!seenIds.has(p.id) && !p.isDeleted) {
-        synced.unshift({
-          id: p.id,
-          name: p.name,
-          category: p.category,
-          categoryLabel: p.categoryLabel,
-          priceNumber: p.priceNumber,
-          priceText: p.priceText,
-          stock: p.stock,
-          isOutOfStock: p.stock <= 0,
-          badge: p.badge || 'NEW',
-          image: p.image,
-          sourceUrl: p.sourceUrl || '',
-        });
-      }
-    }
-
-    merged = synced;
-  }
-} catch (syncErr) {
-  console.error('Lỗi đồng bộ bảng Product (dùng tạm dữ liệu gốc):', syncErr.message);
-}
-
-let filtered = merged;
-
-  if (category !== 'all' && targetCategory === 'all') {
+  if (category !== 'all') {
     filtered = filtered.filter((p) => p.category === category);
   }
   if (trimmedSearch) {
@@ -625,7 +682,8 @@ let filtered = merged;
 const getRelatedProducts = async (currentUrl, categoryKey = 'all', limit = 8) => {
   try {
     const pool = await loadCategoryPool('all', false);
-    const candidates = pool.products.filter((p) => p.sourceUrl !== currentUrl);
+    const synced = await syncProductsWithDb(pool.products, 'all');
+    const candidates = synced.filter((p) => p.sourceUrl !== currentUrl);
 
     const sameCategory = candidates.filter(
       (p) => categoryKey && categoryKey !== 'all' && p.category === categoryKey
@@ -644,20 +702,102 @@ const getRelatedProducts = async (currentUrl, categoryKey = 'all', limit = 8) =>
 };
 
 const crawlProductDetail = async (productUrl, categoryKey = 'all') => {
-  if (!productUrl || !productUrl.startsWith(BASE_URL)) {
+  if (!productUrl || typeof productUrl !== 'string') {
     const err = new Error('Đường dẫn sản phẩm không hợp lệ.');
     err.statusCode = 400;
     throw err;
   }
 
-  const cacheKey = `detail:${productUrl}`;
-  const cached = cacheStore.get(cacheKey);
-  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-    const relatedProducts = await getRelatedProducts(productUrl, categoryKey, 8);
-    return { ...cached.data, relatedProducts };
+  // Hỗ trợ xem chi tiết sản phẩm nội bộ do Admin tạo (sourceUrl: lh://product/<id>)
+  if (productUrl.startsWith('lh://product/')) {
+    const prodId = productUrl.slice('lh://product/'.length);
+    const dbProd = await prisma.product.findUnique({ where: { id: prodId } });
+    if (!dbProd || dbProd.isDeleted) {
+      const err = new Error('Không tìm thấy sản phẩm này.');
+      err.statusCode = 404;
+      throw err;
+    }
+    const relatedProducts = await getRelatedProducts(productUrl, dbProd.category || categoryKey, 8);
+    return {
+      id: dbProd.id,
+      name: dbProd.name,
+      priceText: dbProd.priceText,
+      priceNumber: dbProd.priceNumber,
+      stock: dbProd.stock,
+      isOutOfStock: dbProd.stock <= 0,
+      badge: dbProd.badge || '',
+      description:
+        'Cốt bánh bông lan mềm ẩm kết hợp lớp kem tươi béo nhẹ, được chế biến mới mỗi ngày theo tiêu chuẩn chất lượng của LH Bakery.',
+      images: dbProd.image ? [dbProd.image] : [],
+      variants: [],
+      sourceUrl: dbProd.sourceUrl || productUrl,
+      crawledAt: new Date().toISOString(),
+      relatedProducts,
+    };
   }
 
-  const response = await httpClient.get(productUrl);
+  // Kiểm tra chống SSRF chặt chẽ bằng URL parser
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(productUrl);
+  } catch (_) {
+    const err = new Error('Đường dẫn sản phẩm không hợp lệ.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (
+    parsedUrl.protocol !== 'https:' ||
+    parsedUrl.hostname !== 'givralbakery.com.vn' ||
+    parsedUrl.username ||
+    parsedUrl.password
+  ) {
+    const err = new Error('Đường dẫn sản phẩm không thuộc tên miền hợp lệ.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const canonicalUrl = `${parsedUrl.origin}${parsedUrl.pathname}`;
+  const cacheKey = `detail:${canonicalUrl}`;
+  const cached = cacheStore.get(cacheKey);
+
+  const applyDbOverrideToDetail = async (baseDetail) => {
+    try {
+      const dbOverride = await prisma.product.findFirst({
+        where: {
+          OR: [
+            { sourceUrl: canonicalUrl },
+            { sourceUrl: productUrl },
+            ...(baseDetail.name ? [{ name: baseDetail.name }] : []),
+          ],
+        },
+      });
+      if (dbOverride && !dbOverride.isDeleted) {
+        return {
+          ...baseDetail,
+          id: dbOverride.id,
+          name: dbOverride.name,
+          priceNumber: dbOverride.priceNumber,
+          priceText: dbOverride.priceText,
+          stock: dbOverride.stock,
+          isOutOfStock: dbOverride.stock <= 0,
+          badge: dbOverride.badge || baseDetail.badge,
+        };
+      }
+    } catch (_) {
+      // ignore override failure
+    }
+    return baseDetail;
+  };
+
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+    const [mergedDetail, relatedProducts] = await Promise.all([
+      applyDbOverrideToDetail(cached.data),
+      getRelatedProducts(canonicalUrl, categoryKey, 8),
+    ]);
+    return { ...mergedDetail, relatedProducts };
+  }
+
+  const response = await httpClient.get(canonicalUrl, { maxRedirects: 3 });
   const $ = cheerio.load(response.data);
 
   const name = cleanText($('h1').first().text());
@@ -667,9 +807,9 @@ const crawlProductDetail = async (productUrl, categoryKey = 'all') => {
       .text()
   );
 
-  const resolved = resolveCakePrice(rawPrice, productUrl);
-  const stock = generateCakeStock(productUrl);
-  const promo = resolvePromoMeta(productUrl, resolved.priceNumber, '', categoryKey);
+  const resolved = resolveCakePrice(rawPrice, canonicalUrl);
+  const stock = generateCakeStock(canonicalUrl);
+  const promo = resolvePromoMeta(canonicalUrl, resolved.priceNumber, '', categoryKey);
 
   const description = cleanText(
     $(
@@ -711,13 +851,16 @@ const crawlProductDetail = async (productUrl, categoryKey = 'all') => {
       'Cốt bánh bông lan mềm ẩm kết hợp lớp kem tươi béo nhẹ, được chế biến mới mỗi ngày theo tiêu chuẩn chất lượng của LH Bakery.',
     images: Array.from(gallerySet).slice(0, 6),
     variants: Array.from(new Set(variants)).slice(0, 8),
-    sourceUrl: productUrl,
+    sourceUrl: canonicalUrl,
     crawledAt: new Date().toISOString(),
   };
 
-  cacheStore.set(cacheKey, { ts: Date.now(), data: detail });
-  const relatedProducts = await getRelatedProducts(productUrl, categoryKey, 8);
-  return { ...detail, relatedProducts };
+  setCacheBounded(cacheKey, { ts: Date.now(), data: detail });
+  const [mergedDetail, relatedProducts] = await Promise.all([
+    applyDbOverrideToDetail(detail),
+    getRelatedProducts(canonicalUrl, categoryKey, 8),
+  ]);
+  return { ...mergedDetail, relatedProducts };
 };
 
 const debugCrawl = async () => {

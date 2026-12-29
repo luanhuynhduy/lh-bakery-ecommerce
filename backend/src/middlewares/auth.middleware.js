@@ -40,4 +40,28 @@ const requireAdmin = async (req, res, next) => {
   }
 };
 
-module.exports = { authenticateJWT, requireAdmin };
+const optionalAuthenticateJWT = async (req, _res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return next();
+  }
+  const token = authHeader.split(' ')[1];
+  try {
+    const decoded = verifyAccessToken(token);
+    const userId = decoded?.id || decoded?.userId;
+    if (userId) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true },
+      });
+      if (dbUser) {
+        req.user = { ...decoded, id: dbUser.id, role: dbUser.role };
+      }
+    }
+  } catch (_) {
+    // Token hết hạn hoặc không hợp lệ -> coi như khách vãng lai
+  }
+  return next();
+};
+
+module.exports = { authenticateJWT, requireAdmin, optionalAuthenticateJWT };

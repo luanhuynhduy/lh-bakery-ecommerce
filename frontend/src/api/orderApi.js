@@ -8,4 +8,6 @@ export const orderApi = {
   cancelOrder: (id, reason) => axiosClient.post(`/orders/${id}/cancel`, { reason }),
   reviewOrder: (id, payload) => axiosClient.post(`/orders/${id}/review`, payload),
   redeemPoints: () => axiosClient.post('/orders/redeem-points'),
+  getVoucherCampaigns: () => axiosClient.get('/orders/voucher-campaigns'),
+  claimVoucher: (payload) => axiosClient.post('/orders/claim-voucher', payload),
 };

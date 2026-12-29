@@ -2,7 +2,7 @@ import axios from 'axios';
 
 const aiClient = axios.create({
   baseURL: import.meta.env.VITE_AI_API_URL || 'http://localhost:8000/api/ai',
-  timeout: 30000,
+  timeout: 65000,
 });
 
 export const aiApi = {

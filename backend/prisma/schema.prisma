@@ -38,21 +38,29 @@ model User {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   loyaltyPoints    Int               @default(0)
+  isSimulated      Boolean           @default(false)
 }
 
 model Review {
-  id          String   @id @default(uuid())
-  productUrl  String
-  productName String
-  rating      Int      @default(5)
-  content     String
-  sentiment   String?  // Dự phòng cho phân hệ AI phân tích cảm xúc (POSITIVE / NEGATIVE / NEUTRAL)
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String   @id @default(uuid())
+  productUrl       String
+  productName      String
+  rating           Int      @default(5)
+  content          String
+  sentiment        String?  // CLEAN | TOXIC | SPAM
+  status           String   @default("APPROVED") // APPROVED | PENDING_REVIEW | REJECTED
+  moderationReason String?
+  adminLiked       Boolean  @default(false)
+  adminReply       String?  @db.Text
+  adminRepliedAt   DateTime?
+  isSimulated      Boolean  @default(false)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@index([productUrl])
+  @@index([status])
 }
 
 model CustomCakeOrder {
@@ -112,6 +120,7 @@ model Order {
   reviewedAt      DateTime?
   voucherCode     String?
   discountAmount  Int         @default(0)
+  isSimulated     Boolean     @default(false)
 
   @@index([userId])
 }
@@ -149,14 +158,18 @@ model Voucher {
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title         String
-  discountType  String   // FIXED | FREESHIP
-  discountValue Int      @default(0) // 20000 | 50000 | 100000 | 0 (nếu freeship)
-  source        String   // LUCKY_DRAW | LUCKY_WHEEL
+  discountType  String   // FIXED | PERCENT | FREESHIP
+  discountValue Int      @default(0) // Số tiền giảm (VNĐ), % giảm, hoặc 0 nếu freeship toàn phần
+  minOrderValue Int      @default(0)
+  maxDiscount   Int      @default(0)
+  campaignId    String?
+  source        String   // LUCKY_DRAW | LUCKY_WHEEL | SCRATCH_CARD | COIN_SHAKE | CAKE_PUZZLE | LOYALTY_REDEEM | ADMIN_CAMPAIGN | ADMIN_GIFT
   isUsed        Boolean  @default(false)
   expiresAt     DateTime
   createdAt     DateTime @default(now())
 
   @@index([userId, isUsed])
+  @@index([campaignId])
 }
 
 model MinigamePlay {
@@ -184,6 +197,30 @@ model Product {
   image         String   @db.Text
   sourceUrl     String?
   isDeleted     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model SiteSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model VoucherCampaign {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  title         String
+  description   String?  @db.Text
+  discountType  String   // FIXED | PERCENT | FREESHIP
+  discountValue Int      @default(0)
+  minOrderValue Int      @default(0)
+  maxDiscount   Int      @default(0)
+  usageLimit    Int      @default(0) // 0 = không giới hạn
+  claimedCount  Int      @default(0)
+  isActive      Boolean  @default(true)
+  startsAt      DateTime @default(now())
+  expiresAt     DateTime
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }

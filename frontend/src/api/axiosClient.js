@@ -12,8 +12,8 @@ axiosClient.interceptors.request.use((config) => {
     Boolean(config._useAdminToken) || url.startsWith('/admin') || url.startsWith('admin/');
 
   const token = isAdminRequest
-  ? sessionStorage.getItem('admin_access_token')
-  : localStorage.getItem('access_token');
+    ? sessionStorage.getItem('admin_access_token')
+    : localStorage.getItem('access_token');
 
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;

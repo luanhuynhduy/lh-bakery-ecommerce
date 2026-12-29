@@ -2,9 +2,12 @@ const authService = require('../services/auth.service');
 
 const register = async (req, res) => {
   try {
-    const { fullName, email, password, phone } = req.body;
+    const { fullName, email, password, phone } = req.body || {};
     if (!fullName || !email || !password) {
       return res.status(400).json({ message: 'Vui lòng nhập đầy đủ họ tên, email và mật khẩu.' });
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ message: 'Mật khẩu cần tối thiểu 6 ký tự.' });
     }
     const data = await authService.registerLocal({ fullName, email, password, phone });
     return res.status(201).json({ message: 'Đăng ký tài khoản thành công!', ...data });
@@ -15,7 +18,7 @@ const register = async (req, res) => {
 
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ message: 'Vui lòng nhập email và mật khẩu.' });
     }
@@ -28,7 +31,7 @@ const login = async (req, res) => {
 
 const googleFirebaseLogin = async (req, res) => {
   try {
-    const { idToken } = req.body;
+    const { idToken } = req.body || {};
     if (!idToken) {
       return res.status(400).json({ message: 'Thiếu Firebase ID Token.' });
     }
@@ -36,7 +39,7 @@ const googleFirebaseLogin = async (req, res) => {
     return res.json({ message: 'Đăng nhập Google thành công!', ...data });
   } catch (err) {
     console.error('Firebase Auth Error:', err);
-    return res.status(err.statusCode || 401).json({ message: 'Xác thực Google qua Firebase thất bại.' });
+    return res.status(err.statusCode || 401).json({ message: err.message || 'Xác thực Google qua Firebase thất bại.' });
   }
 };
 
@@ -51,8 +54,8 @@ const getMe = async (req, res) => {
 
 const forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) {
+    const { email } = req.body || {};
+    if (!email || typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ message: 'Vui lòng nhập email của bạn.' });
     }
     const result = await authService.requestPasswordReset(email.trim());
@@ -65,15 +68,15 @@ const forgotPassword = async (req, res) => {
 
 const resetPassword = async (req, res) => {
   try {
-    const { email, otp, newPassword } = req.body;
+    const { email, otp, newPassword } = req.body || {};
     if (!email || !otp || !newPassword) {
       return res.status(400).json({ message: 'Vui lòng nhập đầy đủ email, mã OTP và mật khẩu mới.' });
     }
-    if (newPassword.length < 6) {
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
       return res.status(400).json({ message: 'Mật khẩu mới cần tối thiểu 6 ký tự.' });
     }
     const result = await authService.resetPasswordWithOtp({
-      email: email.trim(),
+      email: String(email).trim(),
       otp: String(otp),
       newPassword,
     });

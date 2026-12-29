@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Playfair Display", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-price: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-price: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
 }
 
 * {
@@ -17,12 +17,15 @@ body,
   padding: 0;
   width: 100%;
   min-height: 100vh;
-  background-color: #FCF7F1;
+  background-color: #FAF6F2;
+  color: #3F2722;
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
 .font-price {
   font-family: var(--font-price);
+  font-style: normal !important;
   font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: 0.03em;
+  letter-spacing: -0.01em;
 }

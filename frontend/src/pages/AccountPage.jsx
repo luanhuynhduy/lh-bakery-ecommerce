@@ -1,11 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Tabs, Tag, Spin, Empty, Progress, Button, Modal, message } from 'antd';
+import { Tabs, Tag, Spin, Empty, Progress, Button, Modal, Input, message } from 'antd';
 import {
   UserOutlined,
   CrownOutlined,
   ShoppingOutlined,
   GiftOutlined,
-  HighlightOutlined,
   ClockCircleOutlined,
   StarOutlined,
 } from '@ant-design/icons';
@@ -68,13 +67,35 @@ const VOUCHER_SOURCE_LABEL = {
   LUCKY_WHEEL: 'Vòng quay may mắn',
   SCRATCH_CARD: 'Cào thẻ bánh kem',
   LUCKY_DRAW: 'Bốc thăm may mắn',
+  COIN_SHAKE: 'Lắc xu may mắn',
+  CAKE_PUZZLE: 'Ghép hình bánh kem',
   LOYALTY_REDEEM: 'Đổi điểm tích lũy',
+  ADMIN_CAMPAIGN: 'Sự kiện & Lễ hội',
+  ADMIN_GIFT: 'Quà tặng từ LH Bakery',
 };
 
-export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
+const formatVoucherReceivedAt = (dateVal) => {
+  if (!dateVal) return null;
+  const d = new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} ngày ${pad(d.getDate())}/${pad(
+    d.getMonth() + 1
+  )}/${d.getFullYear()}`;
+};
+
+export default function AccountPage({
+  user,
+  onGoProducts,
+  onGoCustomCake,
+  onAcceptCustomQuote,
+  onDeclineCustomQuote,
+}) {
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState(null);
   const [redeeming, setRedeeming] = useState(false);
+  const [voucherCodeInput, setVoucherCodeInput] = useState('');
+  const [claimingVoucher, setClaimingVoucher] = useState(false);
 
   const loadSummary = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
@@ -115,6 +136,9 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
               <div className="mt-1 text-xs">
                 Mã Voucher: <strong className="font-mono text-[#4A2C2A]">{data.voucher?.code}</strong>
               </div>
+              <div className="mt-0.5 text-xs text-[#7A5B50]">
+                Thời gian nhận: {formatVoucherReceivedAt(data.voucher?.createdAt || new Date())}
+              </div>
             </div>
             <p className="mb-0 text-xs text-[#7A5B50]">
               Voucher đã được lưu vào Kho Voucher và có thể chọn áp dụng ngay khi thanh toán.
@@ -128,6 +152,28 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
       message.error(err.response?.data?.message || 'Không thể đổi điểm tích lũy.');
     } finally {
       setRedeeming(false);
+    }
+  };
+
+  const handleClaimVoucher = async ({ code, campaignId } = {}) => {
+    const cleanCode = String(code ?? voucherCodeInput).trim();
+    if (!cleanCode && !campaignId) {
+      message.warning('Vui lòng nhập mã voucher để lưu.');
+      return;
+    }
+    setClaimingVoucher(true);
+    try {
+      const { data } = await orderApi.claimVoucher({
+        code: cleanCode || undefined,
+        campaignId: campaignId || undefined,
+      });
+      message.success(data.message || 'Đã lưu voucher vào kho của bạn!');
+      if (!campaignId) setVoucherCodeInput('');
+      await loadSummary(false);
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể nhận voucher lúc này.');
+    } finally {
+      setClaimingVoucher(false);
     }
   };
 
@@ -157,6 +203,7 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
   const orders = summary?.orders || [];
   const customOrders = summary?.customOrders || [];
   const vouchers = summary?.vouchers || [];
+  const availableCampaigns = summary?.availableCampaigns || [];
 
   const loyaltyPoints = Number(stats.loyaltyPoints || 0);
   const pointsTowardNext = Math.min(5, loyaltyPoints);
@@ -421,11 +468,43 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
                                     <span className="mx-2">•</span>
                                     <span>Giao đến: {ord.deliveryAddress}</span>
                                   </div>
-                                  <div className="text-sm">
-                                    Tổng thanh toán:{' '}
-                                    <strong className="font-price text-lg italic text-[#C53048]">
-                                      {Number(ord.totalPayNow || 0).toLocaleString('vi-VN')} ₫
-                                    </strong>
+                                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                                    {ord.status === 'QUOTED' && (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          type="primary"
+                                          className="!rounded-full !font-semibold"
+                                          onClick={() =>
+                                            onAcceptCustomQuote?.({
+                                              orderId: ord.id,
+                                              title: `Đơn bánh thiết kế #${ord.orderCode}`,
+                                              price: Number(ord.subtotal || ord.totalPayNow || 0),
+                                              discountAmount: Number(ord.discountAmount || 0),
+                                              recipientName: ord.recipientName || user?.fullName || '',
+                                              recipientPhone: ord.recipientPhone || user?.phone || '',
+                                              deliveryAddress: ord.deliveryAddress || '',
+                                            })
+                                          }
+                                        >
+                                          Đồng Ý &amp; Thanh Toán
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          danger
+                                          className="!rounded-full"
+                                          onClick={() => onDeclineCustomQuote?.(ord.id)}
+                                        >
+                                          Từ chối
+                                        </Button>
+                                      </>
+                                    )}
+                                    <span>
+                                      Tổng thanh toán:{' '}
+                                      <strong className="font-price text-lg italic text-[#C53048]">
+                                        {Number(ord.totalPayNow || 0).toLocaleString('vi-VN')} ₫
+                                      </strong>
+                                    </span>
                                   </div>
                                 </div>
                               </div>
@@ -437,9 +516,8 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
                       {/* Danh sách đơn bánh thiết kế đặt trực tiếp */}
                       {customOrders.length > 0 && (
                         <div>
-                          <h3 className="mb-3 flex items-center gap-2 font-serif text-lg font-bold text-[#4A2C2A]">
-                            <HighlightOutlined className="text-[#C84357]" />
-                            Yêu cầu thiết kế bánh riêng ({customOrders.length})
+                          <h3 className="mb-3 font-serif text-lg font-bold text-[#4A2C2A]">
+                            Yêu Cầu Thiết Kế Bánh Riêng ({customOrders.length})
                           </h3>
                           <div className="space-y-3">
                             {customOrders.map((c) => {
@@ -475,16 +553,52 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
                                       <div className="text-[11px] text-[#9A7A6D]">
                                         {new Date(c.createdAt).toLocaleString('vi-VN')}
                                       </div>
+                                      {c.adminNote && (
+                                        <div className="mt-1 text-[11px] text-[#B26943]">
+                                          Phản hồi shop: <strong>{c.adminNote}</strong>
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
 
-                                  <div className="text-right">
-                                    <div className="text-[11px] text-[#8C6B5E]">
-                                      {c.finalPrice ? 'Giá shop đã báo' : 'Giá mong muốn'}
+                                  <div className="flex flex-col items-end gap-2 text-right">
+                                    <div>
+                                      <div className="text-[11px] text-[#8C6B5E]">
+                                        {c.finalPrice ? 'Giá shop đã báo' : 'Giá mong muốn'}
+                                      </div>
+                                      <div className="font-price text-xl font-bold italic text-[#C53048]">
+                                        {Number(c.finalPrice || c.desiredPrice || 0).toLocaleString('vi-VN')} ₫
+                                      </div>
                                     </div>
-                                    <div className="font-price text-xl font-bold italic text-[#C53048]">
-                                      {Number(c.finalPrice || c.desiredPrice || 0).toLocaleString('vi-VN')} ₫
-                                    </div>
+                                    {c.status === 'QUOTED' && (
+                                      <div className="flex flex-wrap justify-end gap-2">
+                                        <Button
+                                          type="primary"
+                                          size="small"
+                                          onClick={() =>
+                                            onAcceptCustomQuote?.({
+                                              orderId: c.id,
+                                              title: `${c.cakeType} (${c.size})`,
+                                              price: c.finalPrice || c.desiredPrice || 300000,
+                                              recipientName: c.recipientName,
+                                              recipientPhone: c.recipientPhone,
+                                              deliveryAddress: c.deliveryAddress,
+                                            })
+                                          }
+                                          className="!rounded-full !font-semibold"
+                                        >
+                                          Đồng Ý &amp; Thanh Toán
+                                        </Button>
+                                        <Button
+                                          danger
+                                          size="small"
+                                          onClick={() => onDeclineCustomQuote?.(c.id)}
+                                          className="!rounded-full"
+                                        >
+                                          Từ chối
+                                        </Button>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               );
@@ -505,65 +619,191 @@ export default function AccountPage({ user, onGoProducts, onGoCustomCake }) {
                   Kho Voucher của tôi ({vouchers.length})
                 </span>
               ),
-              children:
-                vouchers.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E4C9B1] bg-[#FCF7F1]/70 px-6 py-14 text-center">
-                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-2xl text-[#C87D55] shadow-xs">
-                      <GiftOutlined />
-                    </span>
-                    <h3 className="mt-3 font-serif text-xl font-bold text-[#4A2C2A]">
-                      Bạn chưa có Voucher nào
-                    </h3>
-                    <p className="mt-1 max-w-md text-xs text-[#7A5B50]">
-                      Đánh giá đơn hàng đã nhận để tích đủ 5 điểm đổi Voucher hoặc ghé Minigame để
-                      nhận thêm ưu đãi nhé!
-                    </p>
+              children: (
+                <div className="mt-3 space-y-5">
+                  {/* Nhập mã voucher khuyến mãi / lễ hội */}
+                  <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EFE1D3] bg-[#FFFBF6] p-4 sm:flex-row sm:items-center">
+                    <div>
+                      <div className="font-serif text-sm font-bold text-[#4A2C2A]">
+                        Nhập mã Voucher / Khuyến mãi từ LH Bakery
+                      </div>
+                      <div className="text-xs text-[#7A5B50]">
+                        Lưu mã ưu đãi lễ hội hoặc mã riêng vào kho để dùng khi thanh toán.
+                      </div>
+                    </div>
+                    <div className="flex w-full gap-2 sm:w-auto sm:min-w-[300px]">
+                      <Input
+                        value={voucherCodeInput}
+                        onChange={(e) => setVoucherCodeInput(e.target.value.toUpperCase())}
+                        onPressEnter={() => handleClaimVoucher()}
+                        placeholder="VD: NOEL50K, TET2027..."
+                        className="!rounded-full font-mono text-xs"
+                      />
+                      <Button
+                        type="primary"
+                        loading={claimingVoucher}
+                        onClick={() => handleClaimVoucher()}
+                        className="!rounded-full !font-semibold"
+                      >
+                        Lưu mã
+                      </Button>
+                    </div>
                   </div>
-                ) : (
-                  <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    {vouchers.map((v) => {
-                      const isExpired = new Date(v.expiresAt) <= new Date();
-                      return (
-                        <div
-                          key={v.id}
-                          className={`flex items-center justify-between gap-3 rounded-2xl border-2 border-dashed p-4 ${
-                            v.isUsed || isExpired
-                              ? 'border-[#E5DDD8] bg-[#FAF7F5] opacity-65'
-                              : 'border-[#E5B897] bg-gradient-to-r from-[#FFFDF9] to-[#FCEEE5]'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <Tag
-                                color={v.discountType === 'FREESHIP' ? 'green' : 'volcano'}
-                                style={{ borderRadius: 999, margin: 0, fontWeight: 700 }}
-                              >
-                                {v.discountType === 'FREESHIP' ? 'FREESHIP' : 'GIẢM GIÁ'}
-                              </Tag>
-                              <span className="font-mono text-xs font-bold text-[#C53048]">
-                                {v.code}
-                              </span>
-                            </div>
-                            <div className="mt-1.5 font-serif text-base font-bold text-[#4A2C2A]">
-                              {v.title}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-[#8C6B5E]">
-                              HSD: {new Date(v.expiresAt).toLocaleDateString('vi-VN')} • Nguồn:{' '}
-                              {VOUCHER_SOURCE_LABEL[v.source] || 'Ưu đãi LH Bakery'}
-                            </div>
-                          </div>
 
-                          <Tag
-                            color={v.isUsed ? 'default' : isExpired ? 'red' : 'gold'}
-                            style={{ borderRadius: 999 }}
+                  {/* Danh sách chiến dịch voucher đang mở từ cửa hàng */}
+                  {availableCampaigns.length > 0 && (
+                    <div className="rounded-2xl border border-[#F2D5B8] bg-gradient-to-r from-[#FFF9F2] to-[#FCEEE5] p-4">
+                      <div className="mb-3 flex items-center gap-2 font-serif text-base font-bold text-[#4A2C2A]">
+                        <GiftOutlined className="text-[#C84357]" />
+                        <span>Voucher Khuyến Mãi &amp; Lễ Hội Từ Tiệm</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {availableCampaigns.map((camp) => {
+                          const remaining =
+                            Number(camp.usageLimit) > 0
+                              ? Math.max(0, Number(camp.usageLimit) - Number(camp.claimedCount || 0))
+                              : null;
+                          return (
+                            <div
+                              key={camp.id}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-[#E9D1B9] bg-white p-3.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="rounded-md bg-[#FFF1F3] px-2 py-0.5 font-mono text-xs font-extrabold text-[#C53048]">
+                                    {camp.code}
+                                  </span>
+                                  {remaining !== null && (
+                                    <span className="text-[11px] font-medium text-[#8C6B5E]">
+                                      • Còn {remaining} lượt
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-1 truncate font-serif text-sm font-bold text-[#4A2C2A]">
+                                  {camp.title}
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-[#7A5B50]">
+                                  HSD: {new Date(camp.expiresAt).toLocaleDateString('vi-VN')}
+                                  {Number(camp.minOrderValue || 0) > 0 && (
+                                    <span>
+                                      {' '}• Đơn từ {Number(camp.minOrderValue).toLocaleString('vi-VN')} ₫
+                                    </span>
+                                  )}
+                                </div>
+                                {camp.userClaimed && formatVoucherReceivedAt(camp.userClaimedAt) && (
+                                  <div className="mt-0.5 text-[11px] text-[#6E4D42]">
+                                    Đã nhận: {formatVoucherReceivedAt(camp.userClaimedAt)}
+                                  </div>
+                                )}
+                              </div>
+                              {camp.userClaimed ? (
+                                <Tag color="green" style={{ borderRadius: 999, margin: 0 }}>
+                                  {camp.userVoucherUsed ? 'Đã dùng' : 'Đã lưu'}
+                                </Tag>
+                              ) : (
+                                <Button
+                                  type="primary"
+                                  size="small"
+                                  loading={claimingVoucher}
+                                  onClick={() => handleClaimVoucher({ campaignId: camp.id })}
+                                  className="shrink-0 !rounded-full !font-semibold"
+                                >
+                                  Lưu ngay
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {vouchers.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E4C9B1] bg-[#FCF7F1]/70 px-6 py-14 text-center">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-2xl text-[#C87D55] shadow-xs">
+                        <GiftOutlined />
+                      </span>
+                      <h3 className="mt-3 font-serif text-xl font-bold text-[#4A2C2A]">
+                        Bạn chưa có Voucher nào
+                      </h3>
+                      <p className="mt-1 max-w-md text-xs text-[#7A5B50]">
+                        Đánh giá đơn hàng đã nhận để tích đủ 5 điểm đổi Voucher hoặc ghé Minigame để
+                        nhận thêm ưu đãi nhé!
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      {vouchers.map((v) => {
+                        const isExpired = new Date(v.expiresAt) <= new Date();
+                        const isPercent = v.discountType === 'PERCENT';
+                        const isFreeship = v.discountType === 'FREESHIP';
+                        return (
+                          <div
+                            key={v.id}
+                            className={`flex items-center justify-between gap-3 rounded-2xl border-2 border-dashed p-4 ${
+                              v.isUsed || isExpired
+                                ? 'border-[#E5DDD8] bg-[#FAF7F5] opacity-65'
+                                : 'border-[#E5B897] bg-gradient-to-r from-[#FFFDF9] to-[#FCEEE5]'
+                            }`}
                           >
-                            {v.isUsed ? 'Đã dùng' : isExpired ? 'Hết hạn' : 'Chưa dùng'}
-                          </Tag>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ),
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <Tag
+                                  color={isFreeship ? 'green' : isPercent ? 'orange' : 'volcano'}
+                                  style={{ borderRadius: 999, margin: 0, fontWeight: 700 }}
+                                >
+                                  {isFreeship
+                                    ? 'FREESHIP'
+                                    : isPercent
+                                      ? `GIẢM ${v.discountValue}%`
+                                      : 'GIẢM GIÁ'}
+                                </Tag>
+                                <span className="font-mono text-xs font-bold text-[#C53048]">
+                                  {v.code}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 font-serif text-base font-bold text-[#4A2C2A]">
+                                {v.title}
+                              </div>
+                              {formatVoucherReceivedAt(v.createdAt) && (
+                                <div className="mt-1 flex items-center gap-1.5 text-xs text-[#6E4D42]">
+                                  <ClockCircleOutlined className="text-[#C87D55]" />
+                                  <span>Thời gian nhận: {formatVoucherReceivedAt(v.createdAt)}</span>
+                                </div>
+                              )}
+                              <div className="mt-0.5 text-[11px] text-[#8C6B5E]">
+                                Hạn dùng: {new Date(v.expiresAt).toLocaleDateString('vi-VN')} • Nguồn:{' '}
+                                {VOUCHER_SOURCE_LABEL[v.source] || 'Ưu đãi LH Bakery'}
+                              </div>
+                              {(Number(v.minOrderValue || 0) > 0 ||
+                                (isPercent && Number(v.maxDiscount || 0) > 0)) && (
+                                <div className="mt-0.5 text-[11px] font-medium text-[#B45309]">
+                                  {Number(v.minOrderValue || 0) > 0 &&
+                                    `Đơn tối thiểu ${Number(v.minOrderValue).toLocaleString('vi-VN')} ₫`}
+                                  {Number(v.minOrderValue || 0) > 0 &&
+                                    isPercent &&
+                                    Number(v.maxDiscount || 0) > 0 &&
+                                    ' • '}
+                                  {isPercent &&
+                                    Number(v.maxDiscount || 0) > 0 &&
+                                    `Giảm tối đa ${Number(v.maxDiscount).toLocaleString('vi-VN')} ₫`}
+                                </div>
+                              )}
+                            </div>
+
+                            <Tag
+                              color={v.isUsed ? 'default' : isExpired ? 'red' : 'gold'}
+                              style={{ borderRadius: 999 }}
+                            >
+                              {v.isUsed ? 'Đã dùng' : isExpired ? 'Hết hạn' : 'Chưa dùng'}
+                            </Tag>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ),
             },
           ]}
         />

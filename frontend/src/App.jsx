@@ -5,16 +5,20 @@ import {
   Empty,
   Button,
   Modal,
+  Input,
   InputNumber,
+  Radio,
+  Select,
   message,
   notification,
   Checkbox,
 } from 'antd';
-import { DeleteOutlined, BellOutlined, CheckOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { DeleteOutlined, BellOutlined, CheckOutlined, ThunderboltOutlined, ReloadOutlined } from '@ant-design/icons';
 import { signOut } from 'firebase/auth';
 import { auth } from './config/firebase';
 import { authApi } from './api/authApi';
 import { notificationApi } from './api/notificationApi';
+import { minigameApi } from './api/minigameApi';
 import LoginPage from './pages/LoginPage';
 import HomePage from './pages/HomePage';
 import ProductListPage from './pages/ProductListPage';
@@ -38,9 +42,29 @@ import AdminPage from './pages/AdminPage';
 import OrderTrackingPage from './pages/OrderTrackingPage';
 import AdminLoginPage from './pages/AdminLoginPage';
 import SavedCustomCakesPage from './pages/SavedCustomCakesPage';
+import SimulatorPage from './pages/SimulatorPage';
 
 const SELECTED_PRODUCT_STORAGE_KEY = 'lh_selected_product';
+const OPEN_PRODUCT_TAB_STORAGE_KEY = 'lh_open_product_tab';
+const getCartStorageKey = (u) => `lh_bakery_cart_${u?.id || 'guest'}`;
+const readSavedCart = (u) => {
+  try {
+    const raw = localStorage.getItem(getCartStorageKey(u));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 const PROTECTED_PAGES = ['checkout', 'account', 'order-tracking', 'saved-custom-cakes', 'minigame'];
+const APP_THEME = {
+  token: {
+    colorPrimary: '#C87D55',
+    colorTextBase: '#3F2722',
+    borderRadius: 10,
+    fontFamily: "'Be Vietnam Pro', system-ui, -apple-system, sans-serif",
+  },
+};
 
 const getInitialRoute = () => {
   if (typeof window === 'undefined') {
@@ -53,6 +77,9 @@ const getInitialRoute = () => {
 
   if (st?.page === 'admin' || hash.startsWith('#/admin') || path.startsWith('/admin')) {
     return { page: 'admin', tag: 'all', search: '', product: null };
+  }
+  if (st?.page === 'simulator' || hash.startsWith('#/simulator') || path.startsWith('/simulator')) {
+    return { page: 'simulator', tag: 'all', search: '', product: null };
   }
   if (st?.page === 'login' || hash.startsWith('#/login')) {
     return { page: 'login', tag: 'all', search: '', product: null };
@@ -79,6 +106,16 @@ const getInitialRoute = () => {
     return { page: 'custom-cake', tag: 'all', search: '', product: null };
   }
   if (st?.page === 'product-detail' || hash.startsWith('#/product-detail')) {
+    const qIdx = hash.indexOf('?');
+    const searchParams = qIdx >= 0 ? new URLSearchParams(hash.slice(qIdx + 1)) : null;
+    const urlParam = searchParams?.get('url') || '';
+    const nameParam = searchParams?.get('name') || '';
+    if (searchParams?.get('scrollReviews') === '1') {
+      try {
+        sessionStorage.setItem('lh_scroll_to_reviews', '1');
+      } catch (_) {}
+    }
+
     let savedProduct = st?.product || null;
     if (!savedProduct) {
       try {
@@ -86,7 +123,34 @@ const getInitialRoute = () => {
         if (raw) savedProduct = JSON.parse(raw);
       } catch (_) {}
     }
+    if (!savedProduct || (urlParam && savedProduct.sourceUrl !== urlParam)) {
+      try {
+        const tabRaw = localStorage.getItem(OPEN_PRODUCT_TAB_STORAGE_KEY);
+        if (tabRaw) {
+          const parsedTab = JSON.parse(tabRaw);
+          if (!urlParam || parsedTab?.sourceUrl === urlParam) {
+            savedProduct = parsedTab;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!savedProduct && urlParam) {
+      savedProduct = {
+        id: `tab-${Date.now()}`,
+        name: nameParam || 'Chi tiết bánh LH Bakery',
+        sourceUrl: urlParam,
+        category: 'all',
+        categoryLabel: 'LH Bakery',
+        priceNumber: 0,
+        priceText: 'Đang tải...',
+        stock: 5,
+        image: '',
+      };
+    }
     if (savedProduct) {
+      try {
+        sessionStorage.setItem(SELECTED_PRODUCT_STORAGE_KEY, JSON.stringify(savedProduct));
+      } catch (_) {}
       return {
         page: 'product-detail',
         tag: st?.tag || 'all',
@@ -118,6 +182,7 @@ const getHashForPage = (page) => {
   if (page === 'account') return '/#/account';
   if (page === 'minigame') return '/#/minigame';
   if (page === 'admin') return '/#/admin';
+  if (page === 'simulator') return '/#/simulator';
   if (page === 'order-tracking') return '/#/order-tracking';
   if (page === 'saved-custom-cakes') return '/#/saved-custom-cakes';
   return '/#/';
@@ -165,12 +230,23 @@ export default function App() {
   const [homeTransitionActive, setHomeTransitionActive] = useState(false);
   const [minigameTransitionActive, setMinigameTransitionActive] = useState(false);
 
-  // Giỏ hàng & Thanh toán trực tiếp (không qua giỏ)
-  const [cart, setCart] = useState([]);
-  const [selectedCartKeys, setSelectedCartKeys] = useState([]);
+  // Giỏ hàng & Thanh toán trực tiếp (lưu riêng theo từng tài khoản, tránh rò rỉ giữa các phiên)
+  const [cart, setCart] = useState(() => readSavedCart(user));
+  const cartOwnerRef = useRef(getCartStorageKey(user));
+  const [selectedCartKeys, setSelectedCartKeys] = useState(() =>
+    readSavedCart(user).map((i) => i.cartKey).filter(Boolean)
+  );
   const [checkoutCartKeys, setCheckoutCartKeys] = useState(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [directCheckoutItems, setDirectCheckoutItems] = useState(null);
+
+  useEffect(() => {
+    const currentKey = getCartStorageKey(user);
+    if (cartOwnerRef.current !== currentKey) return;
+    try {
+      localStorage.setItem(currentKey, JSON.stringify(cart));
+    } catch (_) {}
+  }, [cart, user]);
 
   // Popup chọn số lượng khi nhấn "Đặt bánh" trên thẻ sản phẩm
   const [quickOrderProduct, setQuickOrderProduct] = useState(null);
@@ -181,8 +257,24 @@ export default function App() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [minigameResetTick, setMinigameResetTick] = useState(0);
+  const [resettingMinigame, setResettingMinigame] = useState(false);
   const seenNotifIdsRef = useRef(new Set());
   const [notifApi, notifContextHolder] = notification.useNotification();
+
+  const handleResetMinigameCooldown = async () => {
+    if (!user || resettingMinigame) return;
+    setResettingMinigame(true);
+    try {
+      await minigameApi.resetCooldown();
+      setMinigameResetTick((prev) => prev + 1);
+      message.success('Đã đặt lại thời gian chơi cho tất cả Minigame!');
+    } catch (_) {
+      message.error('Không thể reset thời gian chơi Minigame.');
+    } finally {
+      setResettingMinigame(false);
+    }
+  };
 
   const showNotificationPopup = useCallback(
     (item) => {
@@ -250,10 +342,71 @@ export default function App() {
   const [respondingNotifId, setRespondingNotifId] = useState(null);
   const [respondedNotifs, setRespondedNotifs] = useState({});
   const [accountRefreshKey, setAccountRefreshKey] = useState(0);
+  const [quoteModalTarget, setQuoteModalTarget] = useState(null);
+  const [quotePayMethod, setQuotePayMethod] = useState('BANK_TRANSFER');
+  const [quoteArea, setQuoteArea] = useState('THU_DAU_MOT');
+  const [quotePhone, setQuotePhone] = useState('');
+  const [quoteAddress, setQuoteAddress] = useState('');
+  const [submittingQuoteAccept, setSubmittingQuoteAccept] = useState(false);
+
+  const openQuoteAcceptModal = (info) => {
+    setQuoteModalTarget(info);
+    setQuotePayMethod('BANK_TRANSFER');
+    setQuoteArea('THU_DAU_MOT');
+    setQuotePhone(info?.recipientPhone || user?.phone || '');
+    setQuoteAddress(info?.deliveryAddress || '');
+  };
+
+  const handleConfirmQuoteAccept = async () => {
+    if (!quoteModalTarget?.orderId) return;
+    if (!quotePhone.trim() || !quoteAddress.trim()) {
+      message.warning('Vui lòng nhập số điện thoại và địa chỉ giao bánh.');
+      return;
+    }
+
+    setSubmittingQuoteAccept(true);
+    try {
+      const { data } = await customCakeApi.respondToQuote(quoteModalTarget.orderId, 'ACCEPT', {
+        paymentMethod: quotePayMethod,
+        deliveryArea: quoteArea,
+        deliveryAddress: quoteAddress.trim(),
+        recipientPhone: quotePhone.trim(),
+        recipientName: quoteModalTarget.recipientName || user?.fullName || '',
+      });
+      message.success(data.message);
+      if (quoteModalTarget.notifId) {
+        setRespondedNotifs((prev) => ({ ...prev, [quoteModalTarget.notifId]: 'ACCEPT' }));
+        if (!quoteModalTarget.notifIsRead) handleMarkNotifRead(quoteModalTarget.notifId);
+      }
+      setQuoteModalTarget(null);
+      setAccountRefreshKey((k) => k + 1);
+      fetchNotifications(false);
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể xác nhận báo giá lúc này.');
+    } finally {
+      setSubmittingQuoteAccept(false);
+    }
+  };
 
   const handleRespondQuoteFromNotif = async (e, item, action) => {
     e.stopPropagation();
     if (!item?.orderId) return;
+    if (action === 'ACCEPT') {
+      const matchPrice = String(item.message || '').match(/([\d.]+)\s*₫/);
+      const parsedPrice = matchPrice ? Number(matchPrice[1].replace(/[^\d]/g, '')) : 0;
+      openQuoteAcceptModal({
+        orderId: item.orderId,
+        notifId: item.id,
+        notifIsRead: item.isRead,
+        title: item.title,
+        price: parsedPrice,
+        recipientName: user?.fullName || '',
+        recipientPhone: user?.phone || '',
+        deliveryAddress: '',
+      });
+      return;
+    }
+
     setRespondingNotifId(item.id);
     try {
       const { data } = await customCakeApi.respondToQuote(item.orderId, action);
@@ -305,6 +458,12 @@ export default function App() {
 
       if (st?.page === 'admin' || hash.startsWith('#/admin') || path.startsWith('/admin')) {
         setActivePage('admin');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      if (st?.page === 'simulator' || hash.startsWith('#/simulator') || path.startsWith('/simulator')) {
+        setActivePage('simulator');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
@@ -423,6 +582,10 @@ export default function App() {
         .catch(() => {
           localStorage.removeItem('access_token');
           localStorage.removeItem('user');
+          const guestCart = readSavedCart(null);
+          cartOwnerRef.current = getCartStorageKey(null);
+          setCart(guestCart);
+          setSelectedCartKeys(guestCart.map((i) => i.cartKey).filter(Boolean));
           setUser(null);
         });
     }
@@ -509,8 +672,33 @@ export default function App() {
   );
 
   const handleLoginSuccess = (loggedInUser) => {
+    const guestCart = readSavedCart(null);
+    const savedUserCart = readSavedCart(loggedInUser);
+    const mergedMap = new Map(savedUserCart.map((item) => [item.cartKey, { ...item }]));
+    for (const gItem of guestCart) {
+      if (!gItem?.cartKey) continue;
+      if (mergedMap.has(gItem.cartKey)) {
+        const cur = mergedMap.get(gItem.cartKey);
+        mergedMap.set(gItem.cartKey, {
+          ...cur,
+          quantity: Math.min(cur.stock || 99, (cur.quantity || 1) + (gItem.quantity || 1)),
+        });
+      } else {
+        mergedMap.set(gItem.cartKey, gItem);
+      }
+    }
+    const mergedCart = Array.from(mergedMap.values());
+    if (guestCart.length > 0) {
+      try {
+        localStorage.removeItem(getCartStorageKey(null));
+      } catch (_) {}
+    }
+
+    cartOwnerRef.current = getCartStorageKey(loggedInUser);
     setUser(loggedInUser);
     localStorage.setItem('user', JSON.stringify(loggedInUser));
+    setCart(mergedCart);
+    setSelectedCartKeys(mergedCart.map((i) => i.cartKey).filter(Boolean));
 
     const targetPage = pendingAfterLogin || 'home';
     setPendingAfterLogin(null);
@@ -548,6 +736,12 @@ export default function App() {
     seenNotifIdsRef.current.clear();
     setNotifications([]);
     setUnreadCount(0);
+    const guestCart = readSavedCart(null);
+    cartOwnerRef.current = getCartStorageKey(null);
+    setCart(guestCart);
+    setSelectedCartKeys(guestCart.map((i) => i.cartKey).filter(Boolean));
+    setCheckoutCartKeys(null);
+    setCartOpen(false);
     setDirectCheckoutItems(null);
     setPendingAfterLogin(null);
     setShowGiantCake(false);
@@ -979,24 +1173,48 @@ export default function App() {
     );
   };
 
+  // 0. Trình giả lập tách thành trang web riêng (#/simulator) — yêu cầu đăng nhập Quản trị viên
+  if (activePage === 'simulator') {
+    return (
+      <ConfigProvider theme={APP_THEME}>
+        {adminUser?.role === 'ADMIN' ? (
+          <SimulatorPage
+            onGoShop={handleGoHomeInstant}
+            onGoAdmin={handleNavigateAdmin}
+          />
+        ) : (
+          <AdminLoginPage
+            onLoginSuccess={(loggedAdmin) => {
+              setAdminUser(loggedAdmin);
+              sessionStorage.setItem('admin_user', JSON.stringify(loggedAdmin));
+            }}
+            onBackShop={handleGoHomeInstant}
+          />
+        )}
+      </ConfigProvider>
+    );
+  }
+
   // 1. Cổng Quản trị tách biệt hoàn toàn
   if (activePage === 'admin') {
     return (
-      <ConfigProvider
-        theme={{
-          token: {
-            colorPrimary: '#C87D55',
-            colorTextBase: '#4A2C2A',
-            borderRadius: 14,
-            fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-          },
-        }}
-      >
+      <ConfigProvider theme={APP_THEME}>
         {adminUser ? (
           <AdminPage
             user={adminUser}
             onBackToShop={handleBackFromAdmin}
             onLogout={handleAdminLogout}
+            onViewProduct={(prod) => {
+              if (!prod) return;
+              try {
+                localStorage.setItem(OPEN_PRODUCT_TAB_STORAGE_KEY, JSON.stringify(prod));
+              } catch (_) {}
+              const params = new URLSearchParams();
+              if (prod.sourceUrl) params.set('url', prod.sourceUrl);
+              if (prod.name) params.set('name', prod.name);
+              params.set('scrollReviews', '1');
+              window.open(`/#/product-detail?${params.toString()}`, '_blank');
+            }}
           />
         ) : (
           <AdminLoginPage
@@ -1011,16 +1229,7 @@ export default function App() {
   // 2. Chỉ mở trang Đăng nhập / Đăng ký khi khách bấm nút hoặc vào trang cần tài khoản
   if (activePage === 'login' || (!user && PROTECTED_PAGES.includes(activePage))) {
     return (
-      <ConfigProvider
-        theme={{
-          token: {
-            colorPrimary: '#C87D55',
-            colorTextBase: '#4A2C2A',
-            borderRadius: 14,
-            fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-          },
-        }}
-      >
+      <ConfigProvider theme={APP_THEME}>
         <LoginPage
           initialMode={authMode}
           onLoginSuccess={handleLoginSuccess}
@@ -1034,21 +1243,13 @@ export default function App() {
     typeof quickOrderProduct?.stock === 'number' ? Math.max(1, quickOrderProduct.stock) : 1;
 
   return (
-    <ConfigProvider
-      theme={{
-        token: {
-          colorPrimary: '#C87D55',
-          colorTextBase: '#4A2C2A',
-          borderRadius: 14,
-          fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-        },
-      }}
-    >
+    <ConfigProvider theme={APP_THEME}>
       {notifContextHolder}
 
-      <div className="min-h-screen bg-[#FCF7F1] text-[#4A2C2A]">
+      <div className="min-h-screen bg-[#FAF6F2] text-[#3F2722]">
         <Navbar
           activePage={activePage === 'product-detail' ? 'products' : activePage}
+          isAboutOpen={aboutOpen}
           onNavigateHome={handleNavigateHome}
           onNavigateProducts={() => triggerNavigateToProducts({ tag: 'all' })}
           onNavigateCustomCake={handleNavigateCustomCake}
@@ -1081,6 +1282,8 @@ export default function App() {
             onSelectProduct={handleOpenProductDetail}
             onAddToCart={handleQuickOrderFromCard}
             onGoToProducts={(opts) => triggerNavigateToProducts(opts)}
+            onGoToMinigame={handleNavigateMinigame}
+            onGoToCustomCake={handleNavigateCustomCake}
           />
         )}
 
@@ -1090,6 +1293,17 @@ export default function App() {
             user={user}
             onGoProducts={() => triggerNavigateToProducts({ tag: 'all' })}
             onGoCustomCake={handleNavigateCustomCake}
+            onAcceptCustomQuote={openQuoteAcceptModal}
+            onDeclineCustomQuote={async (orderId) => {
+              try {
+                const { data } = await customCakeApi.respondToQuote(orderId, 'DECLINE');
+                message.success(data.message || 'Đã từ chối báo giá.');
+                setAccountRefreshKey((k) => k + 1);
+                fetchNotifications(false);
+              } catch (err) {
+                message.error(err.response?.data?.message || 'Không thể từ chối báo giá.');
+              }
+            }}
           />
         )}
 
@@ -1108,7 +1322,12 @@ export default function App() {
         )}
 
         {activePage === 'minigame' && user && (
-          <MinigamePage onGoAccount={handleNavigateAccount} />
+          <MinigamePage
+            key={minigameResetTick}
+            onGoAccount={handleNavigateAccount}
+            onBuyCake={handleQuickOrderFromCard}
+            onSelectProduct={handleOpenProductDetail}
+          />
         )}
 
         {activePage === 'products' && (
@@ -1128,6 +1347,7 @@ export default function App() {
           <ProductDetailPage
             product={selectedProduct}
             user={user}
+            adminUser={adminUser}
             onBack={handleBack}
             onSelectProduct={handleOpenProductDetail}
             onAddToCart={handleAddToCart}
@@ -1140,6 +1360,10 @@ export default function App() {
           <CustomCakePage
             user={user}
             onAddToCart={handleAddToCart}
+            onRequireLogin={() => {
+              message.info('Vui lòng đăng nhập để gửi yêu cầu thiết kế bánh riêng.');
+              handleOpenAuth('login', 'custom-cake');
+            }}
             initialDesign={reorderCustomDesign}
             onClearInitialDesign={() => setReorderCustomDesign(null)}
           />
@@ -1528,11 +1752,130 @@ export default function App() {
           onClose={() => setAboutOpen(false)}
         />
 
+        {/* Modal chọn phương thức thanh toán & xác nhận địa chỉ khi đồng ý báo giá bánh Custom */}
+        <Modal
+          open={Boolean(quoteModalTarget)}
+          onCancel={() => {
+            if (!submittingQuoteAccept) setQuoteModalTarget(null);
+          }}
+          onOk={handleConfirmQuoteAccept}
+          confirmLoading={submittingQuoteAccept}
+          okText="Xác nhận & Đặt bánh"
+          cancelText="Đóng"
+          centered
+          title={
+            <span className="font-serif text-lg font-bold text-[#4A2C2A]">
+              Xác Nhận Báo Giá &amp; Thanh Toán Bánh Custom
+            </span>
+          }
+        >
+          {quoteModalTarget && (() => {
+            const shipFee = quoteArea === 'TPHCM' ? 30000 : 0;
+            const codFee = quotePayMethod === 'COD' ? 15000 : 0;
+            const basePrice = Math.max(0, Number(quoteModalTarget.price || 0));
+            const discountAmt = Number(quoteModalTarget.discountAmount || 0);
+            const finalTotal = basePrice > 0 ? Math.max(0, basePrice + shipFee + codFee - discountAmt) : 0;
+            const qrUrl = `https://img.vietqr.io/image/TCB-7722227722-compact2.png?amount=${finalTotal}&addInfo=${encodeURIComponent(
+              `LH BAKERY ${(user?.fullName || 'CUSTOM').toUpperCase()}`
+            )}&accountName=${encodeURIComponent('HUYNH DUY LUAN')}`;
+
+            return (
+              <div className="space-y-3 pt-2 text-xs text-[#5C3D35]">
+                <div className="rounded-xl bg-[#FCF7F1] p-3">
+                  <div className="font-semibold text-[#4A2C2A]">{quoteModalTarget.title}</div>
+                  {finalTotal > 0 && (
+                    <div className="mt-1">
+                      Tổng thanh toán dự kiến:{' '}
+                      <strong className="font-price text-base italic text-[#C53048]">
+                        {finalTotal.toLocaleString('vi-VN')} ₫
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold">Khu vực giao hàng</label>
+                  <Select
+                    value={quoteArea}
+                    onChange={setQuoteArea}
+                    className="w-full"
+                    options={[
+                      { value: 'THU_DAU_MOT', label: 'TP. Thủ Dầu Một (Miễn phí ship)' },
+                      { value: 'THUAN_AN', label: 'TP. Thuận An (Miễn phí ship)' },
+                      { value: 'TAN_UYEN', label: 'TP. Tân Uyên (Miễn phí ship)' },
+                      { value: 'CU_CHI', label: 'Huyện Củ Chi (Miễn phí ship)' },
+                      { value: 'TPHCM', label: 'TP. Hồ Chí Minh (+30.000 ₫)' },
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold">Số điện thoại nhận hàng</label>
+                  <Input
+                    value={quotePhone}
+                    onChange={(e) => setQuotePhone(e.target.value)}
+                    placeholder="09xx xxx xxx"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold">Địa chỉ giao bánh</label>
+                  <Input
+                    value={quoteAddress}
+                    onChange={(e) => setQuoteAddress(e.target.value)}
+                    placeholder="Số nhà, đường, phường/xã..."
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold">Phương thức thanh toán</label>
+                  <Radio.Group
+                    value={quotePayMethod}
+                    onChange={(e) => setQuotePayMethod(e.target.value)}
+                    className="flex flex-col gap-2"
+                  >
+                    <Radio value="BANK_TRANSFER">Chuyển khoản Techcombank (VietQR)</Radio>
+                    <Radio value="COD">Thanh toán khi nhận hàng — COD (+15.000 ₫)</Radio>
+                  </Radio.Group>
+                </div>
+
+                {quotePayMethod === 'BANK_TRANSFER' && finalTotal > 0 && (
+                  <div className="flex items-center gap-3 rounded-xl border border-[#EFE1D3] bg-[#FFFDF9] p-3">
+                    <img
+                      src={qrUrl}
+                      alt="VietQR Techcombank"
+                      className="h-24 w-24 shrink-0 rounded-lg border border-[#EFE1D3] object-contain"
+                    />
+                    <div className="space-y-1">
+                      <div>Ngân hàng: <strong>Techcombank</strong></div>
+                      <div>STK: <strong className="text-[#C53048]">7722227722</strong></div>
+                      <div>Chủ TK: <strong>HUYNH DUY LUAN</strong></div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </Modal>
+
         {showGiantCake && (
           <GiantCakeGate onEnterHome={() => setShowGiantCake(false)} />
         )}
 
         <BakeryChatbot onSelectProduct={handleOpenProductDetail} />
+
+        {/* Nút nhỏ góc trái (chỉ hiện ở dev hoặc khi đăng nhập Admin) để reset cooldown kiểm thử */}
+        {user && activePage === 'minigame' && (import.meta.env.DEV || adminUser?.role === 'ADMIN') && (
+          <button
+            type="button"
+            disabled={resettingMinigame}
+            onClick={handleResetMinigameCooldown}
+            title="Reset thời gian chờ Minigame"
+            className="fixed bottom-2 left-2 z-40 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#DFC7B2]/70 bg-white/75 text-[#7D6056] opacity-40 backdrop-blur-xs transition hover:border-[#C87D55] hover:bg-white hover:text-[#C87D55] hover:opacity-100"
+          >
+            <ReloadOutlined spin={resettingMinigame} className="text-[10px]" />
+          </button>
+        )}
       </div>
     </ConfigProvider>
   );

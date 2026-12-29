@@ -11,5 +11,7 @@ router.post('/:id/confirm-received', authenticateJWT, orderController.confirmRec
 router.post('/:id/cancel', authenticateJWT, orderController.cancelOrder);
 router.post('/:id/review', authenticateJWT, orderController.reviewOrder);
 router.post('/redeem-points', authenticateJWT, orderController.redeemPoints);
+router.get('/voucher-campaigns', authenticateJWT, orderController.getVoucherCampaigns);
+router.post('/claim-voucher', authenticateJWT, orderController.claimVoucher);
 
 module.exports = router;

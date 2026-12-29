@@ -78,7 +78,7 @@ export default function SavedCustomCakesPage({ onReorderCustom, onGoCustomCake }
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-serif text-2xl font-bold text-[#4A2C2A]">
-            Bộ sưu tập bánh Custom của bạn
+            Bộ Sưu Tập Bánh Custom Của Bạn
           </h1>
           <p className="mt-0.5 text-xs text-[#7A5B50]">
             Lưu lại toàn bộ kiểu bánh bạn đã thiết kế để dễ dàng đặt lại nhanh chỉ với 1 chạm

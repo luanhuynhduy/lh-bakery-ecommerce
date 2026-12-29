@@ -8,7 +8,6 @@ import {
   Form,
   Select,
   Tag,
-  Tabs,
   Badge,
   Popconfirm,
   message,
@@ -29,15 +28,30 @@ import {
   DollarOutlined,
   BankOutlined,
   LogoutOutlined,
+  CommentOutlined,
+  EyeOutlined,
+  MessageOutlined,
+  HeartOutlined,
+  HeartFilled,
+  SendOutlined,
+  GiftOutlined,
+  PictureOutlined,
 } from '@ant-design/icons';
 import { adminApi } from '../api/adminApi';
+import RevenueCharts from '../components/admin/RevenueCharts';
+import VoucherConfigPanel from '../components/admin/VoucherConfigPanel';
+import BannerConfigPanel from '../components/admin/BannerConfigPanel';
 
 const CATEGORY_OPTIONS = [
-  { value: 'banh-kem', label: 'Bánh kem' },
-  { value: 'banh-bap', label: 'Bánh bắp' },
-  { value: 'banh-mousse', label: 'Bánh Mousse / Cheese' },
-  { value: 'banh-nuong', label: 'Bánh nướng / Tea Break' },
-  { value: 'banh-rau-cau', label: 'Bánh rau câu' },
+  { value: 'banh-kem', label: 'Bánh Kem' },
+  { value: 'new-collection', label: 'Bộ sưu tập mới' },
+  { value: 'banh-bap', label: 'Bánh Bắp' },
+  { value: 'cheese-cake', label: 'Cheese Cake' },
+  { value: 'rau-cau', label: 'Rau Câu' },
+  { value: 'tea-break', label: 'Tea Break' },
+  { value: 'banh-nuong', label: 'Bánh Nướng' },
+  { value: 'banh-cuoi', label: 'Bánh Cưới' },
+  { value: 'gateaux', label: 'Gateaux' },
 ];
 
 const renderCustomStatus = (status) => {
@@ -69,7 +83,7 @@ const renderOrderStatusTag = (status) => {
   return <Tag color={info.color}>{info.label}</Tag>;
 };
 
-export default function AdminPage({ user, onBackToShop, onLogout }) {
+export default function AdminPage({ user, onBackToShop, onLogout, onViewProduct }) {
   const currentUser = user?.role
     ? user
     : (() => {
@@ -81,6 +95,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
       })();
   const isAdmin = currentUser?.role === 'ADMIN';
 
+  const [activeTab, setActiveTab] = useState('products');
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [searchProduct, setSearchProduct] = useState('');
@@ -102,9 +117,25 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
     bankRevenue: 0,
     codRevenue: 0,
     totalPaidOrders: 0,
+    dailySeries: [],
+    areaStats: [],
+    topProducts: [],
     orders: [],
   });
   const [loadingRevenue, setLoadingRevenue] = useState(false);
+  const [forecastData, setForecastData] = useState(null);
+  const [loadingForecast, setLoadingForecast] = useState(false);
+
+  // Comment Khách Hàng: Comment Chưa Trả Lời & Comment Cần Duyệt
+  const [pendingReviews, setPendingReviews] = useState([]);
+  const [latestReviews, setLatestReviews] = useState([]);
+  const [commentTab, setCommentTab] = useState('unreplied'); // 'unreplied' | 'pending'
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [reviewActionId, setReviewActionId] = useState(null);
+  const [likingReviewId, setLikingReviewId] = useState(null);
+  const [replyingReviewId, setReplyingReviewId] = useState(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [submittingReply, setSubmittingReply] = useState(false);
 
   // Modal Thêm / Sửa sản phẩm
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -136,60 +167,179 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
     }
   }, []);
 
-  const loadCustomOrders = useCallback(async () => {
-    setLoadingCustom(true);
+  const loadCustomOrders = useCallback(async (silent = false) => {
+    if (!silent) setLoadingCustom(true);
     try {
       const { data } = await adminApi.getCustomOrders();
       setDirectCustom(data.directCustomOrders || []);
       setCartCustom(data.cartCustomOrders || []);
     } catch (_) {
-      message.error('Không thể tải đơn bánh custom.');
+      if (!silent) message.error('Không thể tải đơn bánh custom.');
     } finally {
-      setLoadingCustom(false);
+      if (!silent) setLoadingCustom(false);
     }
   }, []);
 
-  const loadOrders = useCallback(async () => {
-    setLoadingOrders(true);
+  const loadOrders = useCallback(async (silent = false) => {
+    if (!silent) setLoadingOrders(true);
     try {
       const { data } = await adminApi.getOrders();
       setOrders(data.orders || []);
     } catch (_) {
-      message.error('Không thể tải danh sách đơn hàng.');
+      if (!silent) message.error('Không thể tải danh sách đơn hàng.');
     } finally {
-      setLoadingOrders(false);
+      if (!silent) setLoadingOrders(false);
     }
   }, []);
 
-  const loadRevenue = useCallback(async () => {
-    setLoadingRevenue(true);
+  const loadRevenue = useCallback(async (silent = false) => {
+    if (!silent) setLoadingRevenue(true);
     try {
       const { data } = await adminApi.getRevenueStats();
       setRevenueStats(data);
     } catch (_) {
-      message.error('Không thể tải thống kê doanh thu.');
+      if (!silent) message.error('Không thể tải thống kê doanh thu.');
     } finally {
-      setLoadingRevenue(false);
+      if (!silent) setLoadingRevenue(false);
+    }
+  }, []);
+
+  const handleCalculateForecast = async () => {
+    setLoadingForecast(true);
+    try {
+      const { data } = await adminApi.getRevenueForecast();
+      setForecastData(data.forecast || null);
+      message.success('Đã hoàn tất tính toán dự đoán xu hướng tháng tới!');
+    } catch (err) {
+      message.error(
+        err.response?.data?.message || 'Không thể tính toán dự đoán xu hướng lúc này.'
+      );
+    } finally {
+      setLoadingForecast(false);
+    }
+  };
+
+  const loadModerationReviews = useCallback(async (showToast = false) => {
+    setLoadingReviews(true);
+    try {
+      const { data } = await adminApi.getModerationReviews();
+      setPendingReviews(data.pendingReviews || []);
+      setLatestReviews(data.latestReviews || data.approvedReviews || []);
+      if (showToast) message.success('Đã cập nhật danh sách bình luận mới nhất!');
+    } catch (_) {
+      message.error('Không thể tải danh sách bình luận cần duyệt.');
+    } finally {
+      setLoadingReviews(false);
     }
   }, []);
 
   const refreshAll = useCallback(() => {
     loadProducts();
-    loadCustomOrders();
-    loadOrders();
-    loadRevenue();
-  }, [loadProducts, loadCustomOrders, loadOrders, loadRevenue]);
+    loadCustomOrders(false);
+    loadOrders(false);
+    loadRevenue(false);
+    loadModerationReviews(false);
+  }, [loadProducts, loadCustomOrders, loadOrders, loadRevenue, loadModerationReviews]);
 
   useEffect(() => {
     if (!isAdmin) return undefined;
     refreshAll();
+    // Không tự động reload danh sách bình luận khi đang xem để tránh giật giao diện; chỉ reload ngầm đơn hàng/doanh thu
     const timer = setInterval(() => {
-      loadCustomOrders();
-      loadOrders();
-      loadRevenue();
+      loadCustomOrders(true);
+      loadOrders(true);
+      loadRevenue(true);
     }, 20000);
     return () => clearInterval(timer);
   }, [isAdmin, refreshAll, loadCustomOrders, loadOrders, loadRevenue]);
+
+  const handleJumpToReviewProduct = (rev) => {
+    if (!onViewProduct) return;
+    const matched =
+      products.find((p) => p.sourceUrl && p.sourceUrl === rev.productUrl) ||
+      products.find((p) => p.name && p.name === rev.productName);
+    onViewProduct(
+      matched || {
+        id: `rev-${rev.id}`,
+        name: rev.productName || 'Bánh kem LH Bakery',
+        sourceUrl: rev.productUrl,
+        category: 'all',
+        categoryLabel: 'LH Bakery',
+        priceNumber: 0,
+        priceText: 'Liên hệ',
+        stock: 5,
+        image: '',
+      }
+    );
+  };
+
+  const handleApproveReview = async (id) => {
+    setReviewActionId(id);
+    try {
+      const { data } = await adminApi.approveReview(id);
+      message.success(data.message || 'Đã duyệt hiển thị bình luận!');
+      await loadModerationReviews();
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể duyệt bình luận.');
+    } finally {
+      setReviewActionId(null);
+    }
+  };
+
+  const updateReviewInLists = (reviewId, patch) => {
+    const applyPatch = (list) => list.map((r) => (r.id === reviewId ? { ...r, ...patch } : r));
+    setPendingReviews(applyPatch);
+    setLatestReviews(applyPatch);
+  };
+
+  const handleToggleReviewLike = async (rev) => {
+    setLikingReviewId(rev.id);
+    try {
+      const { data } = await adminApi.toggleReviewLike(rev.id, !rev.adminLiked);
+      updateReviewInLists(rev.id, { adminLiked: Boolean(data.adminLiked) });
+      message.success(data.message || (data.adminLiked ? 'Đã thả tim bình luận!' : 'Đã bỏ thả tim.'));
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể thả tim bình luận.');
+    } finally {
+      setLikingReviewId(null);
+    }
+  };
+
+  const handleSubmitReviewReply = async (reviewId) => {
+    const cleanReply = replyDraft.trim();
+    if (!cleanReply) {
+      message.warning('Vui lòng nhập nội dung phản hồi trước khi gửi.');
+      return;
+    }
+    setSubmittingReply(true);
+    try {
+      const { data } = await adminApi.replyToReview(reviewId, cleanReply);
+      updateReviewInLists(reviewId, {
+        adminReply: data.adminReply || cleanReply,
+        adminRepliedAt: data.adminRepliedAt || new Date().toISOString(),
+      });
+      setReplyingReviewId(null);
+      setReplyDraft('');
+      message.success(data.message || 'Đã gửi phản hồi!');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể gửi phản hồi.');
+    } finally {
+      setSubmittingReply(false);
+    }
+  };
+
+  const handleDeleteModerationReview = async (id) => {
+    setReviewActionId(id);
+    try {
+      const { data } = await adminApi.deleteModerationReview(id);
+      message.success(data.message || 'Đã xóa bình luận!');
+      await loadModerationReviews();
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể xóa bình luận.');
+    } finally {
+      setReviewActionId(null);
+    }
+  };
 
   if (!isAdmin) {
     return (
@@ -218,9 +368,34 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
     }
     const reader = new FileReader();
     reader.onload = (e) => {
-      const base64 = e.target.result;
-      setImagePreview(base64);
-      productForm.setFieldValue('image', base64);
+      const img = new Image();
+      img.onload = () => {
+        const MAX_DIM = 800;
+        let { width, height } = img;
+        if (width > MAX_DIM || height > MAX_DIM) {
+          if (width > height) {
+            height = Math.round((height * MAX_DIM) / width);
+            width = MAX_DIM;
+          } else {
+            width = Math.round((width * MAX_DIM) / height);
+            height = MAX_DIM;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.8);
+        setImagePreview(compressed);
+        productForm.setFieldValue('image', compressed);
+      };
+      img.onerror = () => {
+        const fallbackBase64 = e.target.result;
+        setImagePreview(fallbackBase64);
+        productForm.setFieldValue('image', fallbackBase64);
+      };
+      img.src = e.target.result;
     };
     reader.readAsDataURL(file);
     return false;
@@ -417,10 +592,10 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
   ).length;
 
   const pendingReviewOrders = orders.filter((o) =>
-    ['PENDING_PAYMENT', 'WAITING_SHOP_CONFIRM', 'PENDING'].includes(o.status)
+    ['PENDING_PAYMENT', 'WAITING_SHOP_CONFIRM', 'QUOTED', 'PENDING'].includes(o.status)
   );
   const approvedOrders = orders.filter((o) =>
-    ['CONFIRMED', 'PREPARING', 'SHIPPING', 'DELIVERED', 'COMPLETED'].includes(o.status)
+    ['CONFIRMED', 'PREPARING', 'BAKING', 'SHIPPING', 'DELIVERED', 'COMPLETED'].includes(o.status)
   );
   const cancelledOrders = orders.filter((o) => o.status === 'CANCELLED');
 
@@ -432,9 +607,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
     const needsCodVerify =
       isCod && o.status === 'DELIVERED' && o.paymentStatus !== 'PAID';
     const canShip =
-      o.status !== 'CANCELLED' &&
-      o.status !== 'COMPLETED' &&
-      o.status !== 'DELIVERED' &&
+      !['WAITING_SHOP_CONFIRM', 'QUOTED', 'DELIVERED', 'COMPLETED', 'CANCELLED'].includes(o.status) &&
       (!isBank || o.paymentStatus === 'PAID');
     const busy = actionLoadingId === o.id;
 
@@ -564,6 +737,19 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
                 </Button>
               )}
 
+              {isBank && o.paymentStatus === 'PAID' && o.status === 'DELIVERED' && (
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<CheckCircleOutlined />}
+                  loading={busy}
+                  onClick={() => handleUpdateShipping(o.id, 'COMPLETED')}
+                  className="!rounded-full !bg-[#2F7A4D]"
+                >
+                  Hoàn tất đơn (+Doanh thu)
+                </Button>
+              )}
+
               {needsCodVerify && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#AED6F1] bg-white px-3 py-1.5">
                   <span className="text-xs font-semibold text-[#1B4F72]">Đối soát COD:</span>
@@ -609,6 +795,171 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
     );
   };
 
+  const renderLatestReviewCard = (rev) => {
+    const isReplying = replyingReviewId === rev.id;
+    const isLiking = likingReviewId === rev.id;
+    return (
+      <div
+        key={rev.id}
+        className="rounded-2xl border border-[#E8DCD0] bg-white p-4 text-xs shadow-2xs transition hover:border-[#D4B9A2]"
+      >
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="text-sm text-[#3F2722]">
+                {rev.user?.fullName || 'Khách hàng'}
+              </strong>
+              <Tag color="gold" style={{ margin: 0 }}>
+                {rev.rating || 5} ★
+              </Tag>
+              {!rev.isSimulated ? (
+                <Tag color="green" style={{ margin: 0 }}>
+                  Khách thật
+                </Tag>
+              ) : (
+                <Tag color="purple" style={{ margin: 0 }}>
+                  Giả lập
+                </Tag>
+              )}
+              {rev.adminLiked && (
+                <Tag color="red" icon={<HeartFilled />} style={{ margin: 0 }}>
+                  Đã thả tim
+                </Tag>
+              )}
+            </div>
+
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#8C6B5E]">
+              <span>
+                Bánh: <strong className="text-[#5C3D35]">{rev.productName}</strong>
+              </span>
+              <span>•</span>
+              <span>{new Date(rev.createdAt).toLocaleString('vi-VN')}</span>
+            </div>
+
+            <p className="mt-2 rounded-xl border border-[#F0E4D8] bg-[#FCF7F1]/75 px-3 py-2 text-sm text-[#3F2722]">
+              "{rev.content}"
+            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="small"
+                loading={isLiking}
+                icon={rev.adminLiked ? <HeartFilled /> : <HeartOutlined />}
+                onClick={() => handleToggleReviewLike(rev)}
+                className={
+                  rev.adminLiked
+                    ? '!rounded-full !border-[#FADBD8] !bg-[#FFF0F0] !font-semibold !text-[#D9384D]'
+                    : '!rounded-full !font-semibold'
+                }
+              >
+                {rev.adminLiked ? 'Đã tim' : 'Thả tim'}
+              </Button>
+
+              <Button
+                size="small"
+                icon={<MessageOutlined />}
+                onClick={() => {
+                  if (isReplying) {
+                    setReplyingReviewId(null);
+                    setReplyDraft('');
+                  } else {
+                    setReplyingReviewId(rev.id);
+                    setReplyDraft(rev.adminReply || '');
+                  }
+                }}
+                className="!rounded-full !font-semibold"
+              >
+                {rev.adminReply ? 'Sửa trả lời' : 'Trả lời'}
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {onViewProduct && (
+                <button
+                  type="button"
+                  onClick={() => handleJumpToReviewProduct(rev)}
+                  className="flex cursor-pointer items-center gap-1 rounded-full border border-[#E2CFC0] bg-[#FAF4ED] px-2.5 py-1 text-[11px] font-semibold text-[#5C3D35] transition hover:border-[#C87D55] hover:text-[#C87D55]"
+                  title="Mở trang chi tiết bánh ở tab mới"
+                >
+                  <EyeOutlined />
+                  <span>Xem trang bánh</span>
+                </button>
+              )}
+
+              <Popconfirm
+                title="Xóa bình luận này?"
+                okText="Xóa"
+                cancelText="Hủy"
+                onConfirm={() => handleDeleteModerationReview(rev.id)}
+              >
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-full p-1.5 text-[#9A7A6D] hover:bg-[#FDECEF] hover:text-[#D9384D]"
+                  title="Xóa bình luận"
+                >
+                  <DeleteOutlined />
+                </button>
+              </Popconfirm>
+            </div>
+          </div>
+        </div>
+
+        {rev.adminReply && !isReplying && (
+          <div className="mt-2.5 rounded-xl border border-[#E4D3C3] bg-[#FAF4ED] px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-[#4A2C2A] px-2 py-0.5 text-[10px] font-bold text-[#FFF7EE]">
+                LH Bakery đã phản hồi
+              </span>
+              {rev.adminRepliedAt && (
+                <span className="text-[11px] text-[#8C6B5E]">
+                  {new Date(rev.adminRepliedAt).toLocaleString('vi-VN')}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-[#4A2C2A]">{rev.adminReply}</p>
+          </div>
+        )}
+
+        {isReplying && (
+          <div className="mt-3 rounded-xl border border-[#DFC7B2] bg-[#FCF7F1] p-3">
+            <Input.TextArea
+              rows={2}
+              maxLength={400}
+              value={replyDraft}
+              onChange={(e) => setReplyDraft(e.target.value)}
+              placeholder="Nhập câu trả lời của LH Bakery gửi tới khách hàng..."
+              className="!rounded-xl"
+            />
+            <div className="mt-2 flex justify-end gap-2">
+              <Button
+                size="small"
+                onClick={() => {
+                  setReplyingReviewId(null);
+                  setReplyDraft('');
+                }}
+                className="!rounded-full"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="primary"
+                size="small"
+                icon={<SendOutlined />}
+                loading={submittingReply}
+                onClick={() => handleSubmitReviewReply(rev.id)}
+                className="!rounded-full !font-semibold"
+              >
+                Gửi phản hồi
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const productColumns = [
     {
       title: 'Bánh',
@@ -629,13 +980,13 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
       ),
     },
     {
-      title: 'Giá bán',
+      title: 'Giá Bán',
       dataIndex: 'priceText',
       width: 130,
       render: (t) => <span className="font-price text-base font-bold italic text-[#C53048]">{t}</span>,
     },
     {
-      title: 'Số lượng còn lại',
+      title: 'Số Lượng Còn Lại',
       key: 'stock',
       width: 170,
       render: (_, r) => (
@@ -660,7 +1011,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
       ),
     },
     {
-      title: 'Thao tác',
+      title: 'Thao Tác',
       key: 'actions',
       width: 120,
       render: (_, r) => (
@@ -681,12 +1032,12 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
 
   const revenueColumns = [
     {
-      title: 'Mã đơn',
+      title: 'Mã Đơn',
       dataIndex: 'orderCode',
       render: (code) => <strong className="text-[#4A2C2A]">#{code}</strong>,
     },
     {
-      title: 'Khách hàng',
+      title: 'Khách Hàng',
       key: 'customer',
       render: (_, r) => (
         <div>
@@ -696,7 +1047,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
       ),
     },
     {
-      title: 'Phương thức',
+      title: 'Phương Thức',
       dataIndex: 'paymentMethod',
       render: (m) => (
         <Tag color={m === 'BANK_TRANSFER' ? 'blue' : 'gold'}>
@@ -705,7 +1056,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
       ),
     },
     {
-      title: 'Số tiền thực nhận',
+      title: 'Số Tiền Thực Nhận',
       dataIndex: 'totalPayNow',
       render: (val) => (
         <span className="font-sans font-bold tabular-nums text-[#2F7A4D]">
@@ -714,7 +1065,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
       ),
     },
     {
-      title: 'Thời điểm ghi nhận',
+      title: 'Thời Điểm Ghi Nhận',
       dataIndex: 'paidAt',
       render: (t, r) => (
         <span className="text-xs text-[#6E4D42]">
@@ -735,7 +1086,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
               ADMIN
             </Tag>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button icon={<ReloadOutlined />} onClick={refreshAll} className="!rounded-full">
               Làm mới
             </Button>
@@ -765,20 +1116,20 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
         {/* 4 Ô thống kê nhanh */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-[#EFE1D3] bg-white p-5">
-            <div className="text-xs font-semibold text-[#8C6B5E] uppercase">Tổng số mẫu bánh</div>
+            <div className="text-xs font-semibold text-[#8C6B5E] uppercase">Tổng Số Mẫu Bánh</div>
             <div className="mt-1.5 font-sans text-3xl font-extrabold tracking-tight tabular-nums text-[#4A2C2A]">
               {products.length}
             </div>
           </div>
           <div className="rounded-2xl border border-[#EFE1D3] bg-white p-5">
-            <div className="text-xs font-semibold text-[#8C6B5E] uppercase">Bánh đang hết hàng</div>
+            <div className="text-xs font-semibold text-[#8C6B5E] uppercase">Bánh Đang Hết Hàng</div>
             <div className="mt-1.5 font-sans text-3xl font-extrabold tracking-tight tabular-nums text-[#C84357]">
               {outOfStockCount}
             </div>
           </div>
           <div className="rounded-2xl border border-[#EFE1D3] bg-white p-5">
             <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
-              Đơn hàng chờ xử lý / đối soát
+              Đơn Hàng Chờ Xử Lý / Đối Soát
             </div>
             <div className="mt-1.5 font-sans text-3xl font-extrabold tracking-tight tabular-nums text-[#D97706]">
               {ordersNeedingActionCount}
@@ -786,7 +1137,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
           </div>
           <div className="rounded-2xl border border-[#EFE1D3] bg-white p-5">
             <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
-              Tổng doanh thu thực nhận
+              Tổng Doanh Thu Thực Nhận
             </div>
             <div className="mt-1.5 font-sans text-2xl font-extrabold tracking-tight tabular-nums text-[#2F7A4D]">
               {Number(revenueStats.totalRevenue || 0).toLocaleString('vi-VN')} ₫
@@ -794,322 +1145,524 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
           </div>
         </div>
 
-        {/* Nội dung quản trị 4 Tab */}
-        <div className="mt-6 rounded-2xl border border-[#EFE1D3] bg-white p-5 shadow-2xs">
-          <Tabs
-            defaultActiveKey="pending_orders"
-            items={[
-              {
-                key: 'pending_orders',
-                label: (
-                  <Badge count={pendingReviewOrders.length} offset={[10, -2]} size="small">
-                    <span className="font-semibold">
-                      <BankOutlined className="mr-1.5" />
-                      Đơn đang duyệt
+        {/* Bố cục thanh chọn dọc bên trái + Nội dung chi tiết bên phải */}
+        <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Thanh điều hướng dọc bên trái */}
+          <aside className="w-full shrink-0 rounded-2xl border border-[#EFE1D3] bg-white p-3 shadow-2xs lg:sticky lg:top-20 lg:w-64">
+            <div className="mb-2 px-2 text-[11px] font-bold tracking-wider text-[#8C6B5E] uppercase">
+              Danh Mục Quản Trị
+            </div>
+            <nav className="flex flex-col gap-1">
+              {[
+                {
+                  key: 'products',
+                  label: 'Bánh Của Tiệm',
+                  icon: <AppstoreOutlined />,
+                },
+                {
+                  key: 'pending_orders',
+                  label: 'Đơn Đang Duyệt',
+                  icon: <BankOutlined />,
+                  badge: pendingReviewOrders.length,
+                  badgeColor: '#D97706',
+                },
+                {
+                  key: 'approved_orders',
+                  label: `Đơn Đã Duyệt (${approvedOrders.length})`,
+                  icon: <CarOutlined className="text-[#2F7A4D]" />,
+                },
+                {
+                  key: 'cancelled_orders',
+                  label: `Đơn Đã Hủy (${cancelledOrders.length})`,
+                  icon: <CloseCircleOutlined className="text-[#C84357]" />,
+                },
+                {
+                  key: 'revenue',
+                  label: 'Thống Kê Doanh Thu',
+                  icon: <DollarOutlined />,
+                },
+                {
+                  key: 'custom',
+                  label: 'Báo Giá Bánh Custom',
+                  icon: <BellOutlined />,
+                  badge: pendingCustomCount,
+                  badgeColor: '#C84357',
+                },
+                {
+                  key: 'comments',
+                  label: 'Comment Khách Hàng',
+                  icon: <CommentOutlined />,
+                  badge: pendingReviews.length,
+                  badgeColor: '#C84357',
+                },
+                {
+                  key: 'vouchers',
+                  label: 'Cấu Hình Voucher',
+                  icon: <GiftOutlined />,
+                },
+                {
+                  key: 'banners',
+                  label: 'Cấu Hình Banner Lễ Hội',
+                  icon: <PictureOutlined />,
+                },
+              ].map((item) => {
+                const isActive = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setActiveTab(item.key)}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      isActive
+                        ? 'bg-[#4A2C2A] text-[#FFF7EE] shadow-xs'
+                        : 'text-[#5C3D35] hover:bg-[#FAF4ED] hover:text-[#B26943]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="shrink-0">{item.icon}</span>
+                      <span className="truncate">{item.label}</span>
                     </span>
-                  </Badge>
-                ),
-                children: (
-                  <div className="space-y-4">
-                    {pendingReviewOrders.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-[#8C6B5E]">
-                        Không có đơn hàng nào đang chờ duyệt.
-                      </div>
-                    ) : (
-                      pendingReviewOrders.map(renderOrderCard)
-                    )}
-                  </div>
-                ),
-              },
-              {
-                key: 'approved_orders',
-                label: (
-                  <span className="font-semibold">
-                    <CarOutlined className="mr-1.5 text-[#2F7A4D]" />
-                    Đơn đã duyệt ({approvedOrders.length})
-                  </span>
-                ),
-                children: (
-                  <div className="space-y-4">
-                    {approvedOrders.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-[#8C6B5E]">
-                        Chưa có đơn hàng nào đã duyệt.
-                      </div>
-                    ) : (
-                      approvedOrders.map(renderOrderCard)
-                    )}
-                  </div>
-                ),
-              },
-              // Giữ nguyên tab key: 'custom' (Đơn Custom) ngay tại đây
-              {
-                key: 'cancelled_orders',
-                label: (
-                  <span className="font-semibold">
-                    <CloseCircleOutlined className="mr-1.5 text-[#C84357]" />
-                    Đơn đã hủy ({cancelledOrders.length})
-                  </span>
-                ),
-                children: (
-                  <div className="space-y-4">
-                    {cancelledOrders.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-[#8C6B5E]">
-                        Chưa có đơn hàng nào bị hủy.
-                      </div>
-                    ) : (
-                      cancelledOrders.map(renderOrderCard)
-                    )}
-                  </div>
-                ),
-              },
-              // Giữ nguyên 2 tab key: 'revenue' và key: 'products' phía sau
-              {
-                key: 'revenue',
-                label: (
-                  <span className="font-semibold">
-                    <DollarOutlined className="mr-1.5" />
-                    Thống kê Doanh thu
-                  </span>
-                ),
-                children: (
-                  <div className="space-y-5">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="rounded-2xl border border-[#D4EFDF] bg-[#F4FBF7] p-4">
-                        <div className="text-xs font-semibold text-[#2F7A4D] uppercase">
-                          Tổng doanh thu ({revenueStats.totalPaidOrders} đơn)
-                        </div>
-                        <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#1E6B3E]">
-                          {Number(revenueStats.totalRevenue || 0).toLocaleString('vi-VN')} ₫
-                        </div>
-                      </div>
-                      <div className="rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1] p-4">
-                        <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
-                          Doanh thu hôm nay
-                        </div>
-                        <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#4A2C2A]">
-                          {Number(revenueStats.todayRevenue || 0).toLocaleString('vi-VN')} ₫
-                        </div>
-                      </div>
-                      <div className="rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1] p-4">
-                        <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
-                          Doanh thu tháng này
-                        </div>
-                        <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#C87D55]">
-                          {Number(revenueStats.monthRevenue || 0).toLocaleString('vi-VN')} ₫
-                        </div>
-                      </div>
-                      <div className="rounded-2xl border border-[#EFE1D3] bg-white p-4">
-                        <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
-                          Theo phương thức
-                        </div>
-                        <div className="mt-1.5 space-y-1 text-xs">
-                          <div className="flex justify-between">
-                            <span className="text-[#2E86C1]">Chuyển khoản:</span>
-                            <strong className="font-sans tabular-nums">
-                              {Number(revenueStats.bankRevenue || 0).toLocaleString('vi-VN')} ₫
-                            </strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#D97706]">Tiền mặt COD:</span>
-                            <strong className="font-sans tabular-nums">
-                              {Number(revenueStats.codRevenue || 0).toLocaleString('vi-VN')} ₫
-                            </strong>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Table
-                      rowKey="id"
-                      loading={loadingRevenue}
-                      columns={revenueColumns}
-                      dataSource={revenueStats.orders || []}
-                      pagination={{ pageSize: 10 }}
-                    />
-                  </div>
-                ),
-              },
-              {
-                key: 'products',
-                label: (
-                  <span className="font-semibold">
-                    <AppstoreOutlined className="mr-1.5" />
-                    Sản phẩm & Báo số lượng bánh
-                  </span>
-                ),
-                children: (
-                  <div>
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                      <Input
-                        allowClear
-                        placeholder="Tìm nhanh tên bánh..."
-                        value={searchProduct}
-                        onChange={(e) => setSearchProduct(e.target.value)}
-                        style={{ maxWidth: 320 }}
+                    {item.badge > 0 && (
+                      <Badge
+                        count={item.badge}
+                        size="small"
+                        color={isActive ? '#C87D55' : item.badgeColor}
                       />
-                      <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={openCreateModal}
-                        className="!rounded-full !font-semibold"
-                      >
-                        Thêm bánh mới
-                      </Button>
-                    </div>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
 
-                    <Table
-                      rowKey="id"
-                      loading={loadingProducts}
-                      columns={productColumns}
-                      dataSource={filteredProducts}
-                      pagination={{ pageSize: 10 }}
-                    />
+          {/* Khung nội dung bên phải */}
+          <section className="min-w-0 flex-1 rounded-2xl border border-[#EFE1D3] bg-white p-5 shadow-2xs">
+            {activeTab === 'pending_orders' && (
+              <div className="space-y-4">
+                {pendingReviewOrders.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#8C6B5E]">
+                    Không có đơn hàng nào đang chờ duyệt.
                   </div>
-                ),
-              },
-              {
-                key: 'custom',
-                label: (
-                  <Badge count={pendingCustomCount} offset={[10, -2]} size="small">
-                    <span className="font-semibold">
-                      <BellOutlined className="mr-1.5" />
-                      Báo giá & Duyệt bánh Custom
-                    </span>
-                  </Badge>
-                ),
-                children: (
-                  <div className="space-y-4">
-                    {loadingCustom && <div className="py-6 text-center text-xs">Đang tải...</div>}
+                ) : (
+                  pendingReviewOrders.map(renderOrderCard)
+                )}
+              </div>
+            )}
 
-                    {directCustom.map((c) => {
-                      const customerName = c.recipientName || c.user?.fullName || 'Khách hàng';
-                      const customerContact = [c.recipientPhone, c.deliveryAddress]
-                        .filter(Boolean)
-                        .join(' • ');
+            {activeTab === 'approved_orders' && (
+              <div className="space-y-4">
+                {approvedOrders.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#8C6B5E]">
+                    Chưa có đơn hàng nào đã duyệt.
+                  </div>
+                ) : (
+                  approvedOrders.map(renderOrderCard)
+                )}
+              </div>
+            )}
 
-                      return (
-                        <div
-                          key={c.id}
-                          className="flex flex-col justify-between gap-4 rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1]/70 p-4 sm:flex-row sm:items-center"
-                        >
-                          <div className="flex items-start gap-3.5">
-                            {c.referenceImage && (
-                              <img
-                                src={c.referenceImage}
-                                alt={c.cakeType}
-                                className="h-20 w-20 shrink-0 rounded-xl object-cover"
-                              />
-                            )}
-                            <div className="text-xs text-[#5C3D35]">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <strong className="font-serif text-base text-[#4A2C2A]">
-                                  {c.cakeType} ({c.size})
-                                </strong>
-                                {renderCustomStatus(c.status)}
-                              </div>
-                              <div className="mt-1">
-                                Khách: <strong>{customerName}</strong>
-                                {customerContact ? ` — ${customerContact}` : ''}
-                              </div>
-                              <div>
-                                Màu: <strong>{c.color}</strong> • Chữ:{' '}
-                                <strong>{c.inscription || 'Không'}</strong> • Ghi chú:{' '}
-                                {c.otherNotes || 'Không'}
-                              </div>
-                              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                                <span>
-                                  Giá khách mong muốn:{' '}
-                                  <strong className="text-[#C53048]">
-                                    {Number(c.desiredPrice || 0).toLocaleString('vi-VN')} ₫
-                                  </strong>
-                                </span>
-                                {c.finalPrice && (
-                                  <span>
-                                    Giá shop đã báo:{' '}
-                                    <strong className="text-[#2F7A4D]">
-                                      {Number(c.finalPrice).toLocaleString('vi-VN')} ₫
-                                    </strong>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+            {activeTab === 'cancelled_orders' && (
+              <div className="space-y-4">
+                {cancelledOrders.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#8C6B5E]">
+                    Chưa có đơn hàng nào bị hủy.
+                  </div>
+                ) : (
+                  cancelledOrders.map(renderOrderCard)
+                )}
+              </div>
+            )}
 
-                          {c.status === 'PENDING' && (
-                            <div className="flex shrink-0 gap-2">
-                              <Button
-                                type="primary"
-                                icon={<CheckCircleOutlined />}
-                                onClick={() => openReviewModal(c, 'DIRECT', 'QUOTE')}
-                                className="!rounded-full"
-                              >
-                                Gửi báo giá
-                              </Button>
-                              <Button
-                                danger
-                                icon={<CloseCircleOutlined />}
-                                onClick={() => openReviewModal(c, 'DIRECT', 'REJECT')}
-                                className="!rounded-full"
-                              >
-                                Từ chối
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+            {activeTab === 'revenue' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-2xl border border-[#D4EFDF] bg-[#F4FBF7] p-4">
+                    <div className="text-xs font-semibold text-[#2F7A4D] uppercase">
+                      Tổng Doanh Thu ({revenueStats.totalPaidOrders} Đơn)
+                    </div>
+                    <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#1E6B3E]">
+                      {Number(revenueStats.totalRevenue || 0).toLocaleString('vi-VN')} ₫
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1] p-4">
+                    <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
+                      Doanh Thu Hôm Nay
+                    </div>
+                    <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#4A2C2A]">
+                      {Number(revenueStats.todayRevenue || 0).toLocaleString('vi-VN')} ₫
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1] p-4">
+                    <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
+                      Doanh Thu Tháng Này
+                    </div>
+                    <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#C87D55]">
+                      {Number(revenueStats.monthRevenue || 0).toLocaleString('vi-VN')} ₫
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-[#EFE1D3] bg-white p-4">
+                    <div className="text-xs font-semibold text-[#8C6B5E] uppercase">
+                      Theo Phương Thức
+                    </div>
+                    <div className="mt-1.5 space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-[#2E86C1]">Chuyển khoản:</span>
+                        <strong className="font-sans tabular-nums">
+                          {Number(revenueStats.bankRevenue || 0).toLocaleString('vi-VN')} ₫
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#D97706]">Tiền mặt COD:</span>
+                        <strong className="font-sans tabular-nums">
+                          {Number(revenueStats.codRevenue || 0).toLocaleString('vi-VN')} ₫
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-                    {cartCustom.map((o) => (
-                      <div
-                        key={o.id}
-                        className="flex flex-col justify-between gap-4 rounded-2xl border border-dashed border-[#DFC3AB] bg-white p-4 sm:flex-row sm:items-center"
-                      >
+                <RevenueCharts
+                  revenueStats={revenueStats}
+                  forecast={forecastData}
+                  loadingForecast={loadingForecast}
+                  onCalculateForecast={handleCalculateForecast}
+                />
+
+                <Table
+                  rowKey="id"
+                  loading={loadingRevenue}
+                  columns={revenueColumns}
+                  dataSource={revenueStats.orders || []}
+                  pagination={{ pageSize: 10 }}
+                />
+              </div>
+            )}
+
+            {activeTab === 'products' && (
+              <div>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <Input
+                    allowClear
+                    placeholder="Tìm nhanh tên bánh..."
+                    value={searchProduct}
+                    onChange={(e) => setSearchProduct(e.target.value)}
+                    style={{ maxWidth: 320 }}
+                  />
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={openCreateModal}
+                    className="!rounded-full !font-semibold"
+                  >
+                    Thêm bánh mới
+                  </Button>
+                </div>
+
+                <Table
+                  rowKey="id"
+                  loading={loadingProducts}
+                  columns={productColumns}
+                  dataSource={filteredProducts}
+                  pagination={{ pageSize: 10 }}
+                />
+              </div>
+            )}
+
+            {activeTab === 'custom' && (
+              <div className="space-y-4">
+                {loadingCustom && <div className="py-6 text-center text-xs">Đang tải...</div>}
+
+                {directCustom.map((c) => {
+                  const customerName = c.recipientName || c.user?.fullName || 'Khách hàng';
+                  const customerContact = [c.recipientPhone, c.deliveryAddress]
+                    .filter(Boolean)
+                    .join(' • ');
+
+                  return (
+                    <div
+                      key={c.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1]/70 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex items-start gap-3.5">
+                        {c.referenceImage && (
+                          <img
+                            src={c.referenceImage}
+                            alt={c.cakeType}
+                            className="h-20 w-20 shrink-0 rounded-xl object-cover"
+                          />
+                        )}
                         <div className="text-xs text-[#5C3D35]">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <strong className="font-serif text-base text-[#4A2C2A]">
-                              Đơn giỏ hàng #{o.orderCode}
+                              {c.cakeType} ({c.size})
                             </strong>
-                            {renderCustomStatus(o.status)}
+                            {renderCustomStatus(c.status)}
                           </div>
                           <div className="mt-1">
-                            Khách: <strong>{o.recipientName}</strong>
-                            {o.recipientPhone ? ` — ${o.recipientPhone}` : ''}
-                            {o.deliveryAddress ? ` (${o.deliveryAddress})` : ''}
+                            Khách: <strong>{customerName}</strong>
+                            {customerContact ? ` — ${customerContact}` : ''}
                           </div>
-                          {o.items?.map((it) => (
-                            <div key={it.id} className="mt-1 text-[#6E4D42]">
-                              • {it.productName} (SL: {it.quantity})
-                            </div>
-                          ))}
+                          <div>
+                            Màu: <strong>{c.color}</strong> • Chữ:{' '}
+                            <strong>{c.inscription || 'Không'}</strong> • Ghi chú:{' '}
+                            {c.otherNotes || 'Không'}
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                            <span>
+                              Giá khách mong muốn:{' '}
+                              <strong className="text-[#C53048]">
+                                {Number(c.desiredPrice || 0).toLocaleString('vi-VN')} ₫
+                              </strong>
+                            </span>
+                            {c.finalPrice && (
+                              <span>
+                                Giá shop đã báo:{' '}
+                                <strong className="text-[#2F7A4D]">
+                                  {Number(c.finalPrice).toLocaleString('vi-VN')} ₫
+                                </strong>
+                              </span>
+                            )}
+                          </div>
                         </div>
-
-                        {(o.status === 'WAITING_SHOP_CONFIRM' || o.status === 'PENDING') && (
-                          <div className="flex shrink-0 gap-2">
-                            <Button
-                              type="primary"
-                              icon={<CheckCircleOutlined />}
-                              onClick={() => openReviewModal(o, 'CART_ORDER', 'QUOTE')}
-                              className="!rounded-full"
-                            >
-                              Gửi báo giá
-                            </Button>
-                            <Button
-                              danger
-                              icon={<CloseCircleOutlined />}
-                              onClick={() => openReviewModal(o, 'CART_ORDER', 'REJECT')}
-                              className="!rounded-full"
-                            >
-                              Từ chối
-                            </Button>
-                          </div>
-                        )}
                       </div>
-                    ))}
+
+                      {c.status === 'PENDING' && (
+                        <div className="flex shrink-0 gap-2">
+                          <Button
+                            type="primary"
+                            icon={<CheckCircleOutlined />}
+                            onClick={() => openReviewModal(c, 'DIRECT', 'QUOTE')}
+                            className="!rounded-full"
+                          >
+                            Gửi báo giá
+                          </Button>
+                          <Button
+                            danger
+                            icon={<CloseCircleOutlined />}
+                            onClick={() => openReviewModal(c, 'DIRECT', 'REJECT')}
+                            className="!rounded-full"
+                          >
+                            Từ chối
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {cartCustom.map((o) => (
+                  <div
+                    key={o.id}
+                    className="flex flex-col justify-between gap-4 rounded-2xl border border-dashed border-[#DFC3AB] bg-white p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="text-xs text-[#5C3D35]">
+                      <div className="flex items-center gap-2">
+                        <strong className="font-serif text-base text-[#4A2C2A]">
+                          Đơn giỏ hàng #{o.orderCode}
+                        </strong>
+                        {renderCustomStatus(o.status)}
+                      </div>
+                      <div className="mt-1">
+                        Khách: <strong>{o.recipientName}</strong>
+                        {o.recipientPhone ? ` — ${o.recipientPhone}` : ''}
+                        {o.deliveryAddress ? ` (${o.deliveryAddress})` : ''}
+                      </div>
+                      {o.items?.map((it) => (
+                        <div key={it.id} className="mt-1 text-[#6E4D42]">
+                          • {it.productName} (SL: {it.quantity})
+                        </div>
+                      ))}
+                    </div>
+
+                    {(o.status === 'WAITING_SHOP_CONFIRM' || o.status === 'PENDING') && (
+                      <div className="flex shrink-0 gap-2">
+                        <Button
+                          type="primary"
+                          icon={<CheckCircleOutlined />}
+                          onClick={() => openReviewModal(o, 'CART_ORDER', 'QUOTE')}
+                          className="!rounded-full"
+                        >
+                          Gửi báo giá
+                        </Button>
+                        <Button
+                          danger
+                          icon={<CloseCircleOutlined />}
+                          onClick={() => openReviewModal(o, 'CART_ORDER', 'REJECT')}
+                          className="!rounded-full"
+                        >
+                          Từ chối
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                ),
-              },
-            ]}
-          />
+                ))}
+              </div>
+            )}
+
+            {activeTab === 'vouchers' && <VoucherConfigPanel />}
+
+            {activeTab === 'banners' && <BannerConfigPanel />}
+
+            {activeTab === 'comments' && (() => {
+              const unrepliedReviews = [...latestReviews]
+                .filter((rev) => !rev.adminReply)
+                .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+              return (
+                <div className="space-y-5">
+                  {/* Thanh tiêu đề & 2 tab trong Comment Khách Hàng */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE1D3] pb-3">
+                    <div>
+                      <h3 className="font-serif text-lg font-bold text-[#4A2C2A]">
+                        Comment Khách Hàng
+                      </h3>
+                      <p className="text-xs text-[#8C6B5E]">
+                        Phản hồi các bình luận mới nhất hoặc xét duyệt bình luận đang tạm ẩn. Nhấn Làm mới để cập nhật.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {[
+                        { key: 'unreplied', label: `Comment Chưa Trả Lời (${unrepliedReviews.length})` },
+                        { key: 'pending', label: `Comment Cần Duyệt (${pendingReviews.length})` },
+                      ].map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setCommentTab(opt.key)}
+                          className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                            commentTab === opt.key
+                              ? 'border-[#4A2C2A] bg-[#4A2C2A] text-[#FFF7EE]'
+                              : 'border-[#E6D5C5] bg-[#FAF4ED] text-[#6E4D42] hover:border-[#C87D55]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      <Button
+                        icon={<ReloadOutlined />}
+                        loading={loadingReviews}
+                        onClick={() => loadModerationReviews(true)}
+                        className="!rounded-full !font-semibold"
+                      >
+                        Làm mới
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Tab 1: Comment Chưa Trả Lời (mới nhất xếp trước) */}
+                  {commentTab === 'unreplied' && (
+                    <div>
+                      {unrepliedReviews.length === 0 ? (
+                        <div className="rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1] py-10 text-center text-xs text-[#8C6B5E]">
+                          Tất cả bình luận mới đã được phản hồi.
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {unrepliedReviews.map((rev) => renderLatestReviewCard(rev))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Tab 2: Comment Cần Duyệt (tạm ẩn, chìm màu) */}
+                  {commentTab === 'pending' && (
+                    <div>
+                      {pendingReviews.length === 0 ? (
+                        <div className="rounded-2xl border border-[#EFE1D3] bg-[#FCF7F1] py-10 text-center text-xs text-[#8C6B5E]">
+                          Hiện không có bình luận nào cần duyệt.
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {pendingReviews.map((rev) => {
+                            const busy = reviewActionId === rev.id;
+                            const isSpam = rev.sentiment === 'SPAM';
+                            return (
+                              <div
+                                key={rev.id}
+                                className="flex flex-col justify-between gap-4 rounded-2xl border border-[#DDD7D0] bg-[#EFEDEA] p-4 text-[#6B6059] sm:flex-row sm:items-center"
+                              >
+                                <div className="min-w-0 flex-1 text-xs">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <strong className="text-sm text-[#574D47]">
+                                      {rev.user?.fullName || 'Khách hàng'}
+                                    </strong>
+                                    <Tag color="default" style={{ margin: 0, color: '#6E635D' }}>
+                                      {isSpam ? 'SPAM / QUẢNG CÁO' : 'VĂNG TỤC / VI PHẠM'}
+                                    </Tag>
+                                    <Tag color="default" style={{ margin: 0, color: '#8C7A70' }}>
+                                      Tạm ẩn • Chờ duyệt
+                                    </Tag>
+                                    {rev.isSimulated && (
+                                      <Tag color="default" style={{ margin: 0 }}>
+                                        Giả lập
+                                      </Tag>
+                                    )}
+                                    <span className="text-[11px] text-[#7D7068]">
+                                      • Bánh: <strong>{rev.productName}</strong>
+                                    </span>
+                                  </div>
+
+                                  <div className="mt-2 rounded-xl border border-[#DFDAD4] bg-[#F7F5F2] px-3 py-2 text-sm text-[#5E544E]">
+                                    "{rev.content}"
+                                  </div>
+
+                                  <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-[#7D7068]">
+                                    <span>
+                                      <strong>Lý do tạm ẩn:</strong>{' '}
+                                      {rev.moderationReason || 'Vi phạm tiêu chuẩn cộng đồng'}
+                                    </span>
+                                    <span>{new Date(rev.createdAt).toLocaleString('vi-VN')}</span>
+                                  </div>
+                                </div>
+
+                                <div className="flex shrink-0 flex-wrap gap-2">
+                                  {onViewProduct && (
+                                    <Button
+                                      icon={<EyeOutlined />}
+                                      onClick={() => handleJumpToReviewProduct(rev)}
+                                      className="!rounded-full"
+                                    >
+                                      Xem trang bánh
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="primary"
+                                    icon={<CheckCircleOutlined />}
+                                    loading={busy}
+                                    onClick={() => handleApproveReview(rev.id)}
+                                    className="!rounded-full !bg-[#2F7A4D] !font-semibold"
+                                  >
+                                    Giữ lại (Duyệt)
+                                  </Button>
+                                  <Popconfirm
+                                    title="Xóa vĩnh viễn bình luận này?"
+                                    okText="Xóa"
+                                    cancelText="Hủy"
+                                    okButtonProps={{ danger: true }}
+                                    onConfirm={() => handleDeleteModerationReview(rev.id)}
+                                  >
+                                    <Button
+                                      danger
+                                      icon={<DeleteOutlined />}
+                                      loading={busy}
+                                      className="!rounded-full !font-semibold"
+                                    >
+                                      Xóa bình luận
+                                    </Button>
+                                  </Popconfirm>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </section>
         </div>
       </main>
 
@@ -1119,7 +1672,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
         onCancel={() => setProductModalOpen(false)}
         footer={null}
         centered
-        title={editingProduct ? 'Chỉnh sửa sản phẩm' : 'Thêm bánh mới'}
+        title={editingProduct ? 'Chỉnh Sửa Sản Phẩm' : 'Thêm Bánh Mới'}
       >
         <Form form={productForm} layout="vertical" onFinish={handleSaveProduct} className="mt-3">
           <Form.Item
@@ -1202,16 +1755,16 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
         centered
         title={
           reviewAction === 'QUOTE'
-            ? 'Báo giá bánh Custom (Chờ khách đồng ý)'
-            : 'Từ chối yêu cầu bánh Custom'
+            ? 'Báo Giá Bánh Custom (Chờ Khách Đồng Ý)'
+            : 'Từ Chối Yêu Cầu Bánh Custom'
         }
       >
         <div className="space-y-3 pt-2">
           {reviewAction === 'QUOTE' && (
             <div>
-              <label className="mb-1 block text-xs font-semibold">Giá shop báo (₫)</label>
+              <label className="mb-1 block text-xs font-semibold">Giá shop báo (₫ — tối thiểu 300.000 ₫)</label>
               <InputNumber
-                min={50000}
+                min={300000}
                 step={10000}
                 value={reviewFinalPrice}
                 onChange={(v) => setReviewFinalPrice(v || 0)}
@@ -1249,7 +1802,7 @@ export default function AdminPage({ user, onBackToShop, onLogout }) {
         centered
         title={
           <span className="font-serif text-lg font-bold text-[#4A2C2A]">
-            Hủy đơn hàng #{cancelOrderTarget?.orderCode}
+            Hủy Đơn Hàng #{cancelOrderTarget?.orderCode}
           </span>
         }
       >

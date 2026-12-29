@@ -13,12 +13,10 @@ import {
 import {
   ArrowLeftOutlined,
   BankOutlined,
-  CarOutlined,
   CopyOutlined,
   ClockCircleOutlined,
   CheckCircleOutlined,
   ExclamationCircleOutlined,
-  WalletOutlined,
   GiftOutlined,
 } from '@ant-design/icons';
 import { orderApi } from '../api/orderApi';
@@ -55,9 +53,12 @@ export default function CheckoutPage({
   const [submitting, setSubmitting] = useState(false);
   const [createdOrder, setCreatedOrder] = useState(null);
 
-  // Voucher tích lũy của khách hàng
+  // Voucher tích lũy & khuyến mãi của khách hàng
   const [vouchers, setVouchers] = useState([]);
+  const [availableCampaigns, setAvailableCampaigns] = useState([]);
   const [selectedVoucherId, setSelectedVoucherId] = useState(null);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [claimingCode, setClaimingCode] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -70,12 +71,48 @@ export default function CheckoutPage({
           (v) => !v.isUsed && new Date(v.expiresAt) > now
         );
         setVouchers(available);
+        setAvailableCampaigns(data?.availableCampaigns || []);
       })
       .catch(() => {});
     return () => {
       mounted = false;
     };
   }, []);
+
+  const handleApplyPromoCode = async ({ code, campaignId } = {}) => {
+    const cleanCode = String(code ?? promoCodeInput).trim();
+    if (!cleanCode && !campaignId) {
+      message.warning('Vui lòng nhập mã voucher để áp dụng.');
+      return;
+    }
+    setClaimingCode(true);
+    try {
+      const { data } = await orderApi.claimVoucher({
+        code: cleanCode || undefined,
+        campaignId: campaignId || undefined,
+      });
+      const v = data.voucher;
+      if (v) {
+        setVouchers((prev) => (prev.some((x) => x.id === v.id) ? prev : [v, ...prev]));
+        setSelectedVoucherId(v.id);
+        if (campaignId) {
+          setAvailableCampaigns((prev) =>
+            prev.map((c) =>
+              c.id === campaignId
+                ? { ...c, userClaimed: true, userVoucherId: v.id, userVoucherCode: v.code }
+                : c
+            )
+          );
+        }
+      }
+      if (!campaignId) setPromoCodeInput('');
+      message.success(data.message || 'Đã áp dụng voucher!');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Mã voucher không hợp lệ hoặc đã hết lượt.');
+    } finally {
+      setClaimingCode(false);
+    }
+  };
 
   const standardItems = useMemo(() => cart.filter((i) => !i.isCustom), [cart]);
   const customItems = useMemo(() => cart.filter((i) => i.isCustom), [cart]);
@@ -101,7 +138,20 @@ export default function CheckoutPage({
 
   const discountAmount = useMemo(() => {
     if (!hasStandard || !selectedVoucher) return 0;
-    if (selectedVoucher.discountType === 'FREESHIP') return shippingFee;
+    const minOrder = Number(selectedVoucher.minOrderValue || 0);
+    if (minOrder > 0 && subtotal < minOrder) return 0;
+    if (selectedVoucher.discountType === 'FREESHIP') {
+      if (shippingFee <= 0) return 0;
+      const val = Number(selectedVoucher.discountValue || 0);
+      return val > 0 ? Math.min(shippingFee, val) : shippingFee;
+    }
+    if (selectedVoucher.discountType === 'PERCENT') {
+      const pct = Math.min(100, Math.max(0, Number(selectedVoucher.discountValue || 0)));
+      let raw = Math.round((subtotal * pct) / 100);
+      const maxCap = Number(selectedVoucher.maxDiscount || 0);
+      if (maxCap > 0) raw = Math.min(raw, maxCap);
+      return Math.min(subtotal, raw);
+    }
     return Math.min(subtotal, Number(selectedVoucher.discountValue || 0));
   }, [hasStandard, selectedVoucher, shippingFee, subtotal]);
 
@@ -148,6 +198,13 @@ export default function CheckoutPage({
   };
 
   if (createdOrder) {
+    const confirmedQrUrl =
+      createdOrder.paymentMethod === 'BANK_TRANSFER' && createdOrder.totalPayNow > 0
+        ? `https://img.vietqr.io/image/${BANK_INFO.bankCode}-${BANK_INFO.accountNumber}-compact2.png?amount=${createdOrder.totalPayNow}&addInfo=${encodeURIComponent(
+            `LH BAKERY ${createdOrder.orderCode}`
+          )}&accountName=${encodeURIComponent(BANK_INFO.accountName)}`
+        : null;
+
     return (
       <div className="mx-auto max-w-3xl px-5 py-12">
         <div className="rounded-3xl border border-[#EAD8C7] bg-white p-8 shadow-sm">
@@ -161,7 +218,7 @@ export default function CheckoutPage({
               </span>
             }
             subTitle={
-              <div className="space-y-1 text-sm text-[#7A5B50]">
+              <div className="space-y-2 text-sm text-[#7A5B50]">
                 <p>
                   Người nhận: <strong>{createdOrder.recipientName}</strong> —{' '}
                   <strong>{createdOrder.recipientPhone}</strong>
@@ -175,7 +232,7 @@ export default function CheckoutPage({
                 )}
                 {createdOrder.totalPayNow > 0 && (
                   <p>
-                    Số tiền thanh toán:{' '}
+                    Số tiền thanh toán chính xác:{' '}
                     <strong className="font-price text-lg italic text-[#C53048]">
                       {createdOrder.totalPayNow.toLocaleString('vi-VN')} ₫
                     </strong>{' '}
@@ -185,6 +242,21 @@ export default function CheckoutPage({
                       : 'COD'}
                     )
                   </p>
+                )}
+                {confirmedQrUrl && (
+                  <div className="mx-auto mt-3 flex max-w-md flex-col items-center gap-2 rounded-2xl border border-[#EFE1D3] bg-[#FFFDF9] p-4">
+                    <img
+                      src={confirmedQrUrl}
+                      alt="VietQR đơn hàng"
+                      className="h-44 w-44 rounded-xl border border-[#EFE1D3] object-contain"
+                    />
+                    <div className="text-xs text-[#5C3D35]">
+                      Nội dung CK:{' '}
+                      <strong className="font-mono text-[#4A2C2A]">
+                        LH BAKERY {createdOrder.orderCode}
+                      </strong>
+                    </div>
+                  </div>
                 )}
                 {createdOrder.hasCustomItems && (
                   <p className="font-medium text-[#C87D55]">
@@ -215,7 +287,7 @@ export default function CheckoutPage({
     return (
       <div className="mx-auto max-w-3xl px-5 py-16 text-center">
         <div className="rounded-3xl border border-[#EAD8C7] bg-white p-10">
-          <h2 className="font-serif text-2xl font-bold text-[#4A2C2A]">Giỏ bánh đang trống</h2>
+          <h2 className="font-serif text-2xl font-bold text-[#4A2C2A]">Giỏ Bánh Đang Trống</h2>
           <p className="mt-2 text-sm text-[#8C6B5E]">
             Hãy chọn chiếc bánh bạn yêu thích hoặc thiết kế bánh riêng trước khi thanh toán.
           </p>
@@ -239,7 +311,7 @@ export default function CheckoutPage({
           Quay lại
         </button>
 
-        <h1 className="font-serif text-2xl font-bold text-[#4A2C2A]">Thanh toán đơn bánh</h1>
+        <h1 className="font-serif text-2xl font-bold text-[#4A2C2A]">Thanh Toán Đơn Bánh</h1>
       </div>
 
       <Form
@@ -258,9 +330,8 @@ export default function CheckoutPage({
           <div className="space-y-6 lg:col-span-7">
             {/* 1. Thông tin giao hàng */}
             <div className="rounded-2xl border border-[#EFE1D3] bg-white p-6 shadow-2xs">
-              <h2 className="mb-4 flex items-center gap-2 font-serif text-xl font-bold text-[#4A2C2A]">
-                <CarOutlined className="text-[#C87D55]" />
-                1. Thông tin người nhận & Địa chỉ giao bánh
+              <h2 className="mb-4 font-serif text-xl font-bold text-[#4A2C2A]">
+                1. Thông Tin Người Nhận &amp; Địa Chỉ Giao Bánh
               </h2>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -341,9 +412,8 @@ export default function CheckoutPage({
             {/* 2. Phương thức thanh toán */}
             {hasStandard && (
               <div className="rounded-2xl border border-[#EFE1D3] bg-white p-6 shadow-2xs">
-                <h2 className="mb-4 flex items-center gap-2 font-serif text-xl font-bold text-[#4A2C2A]">
-                  <WalletOutlined className="text-[#C87D55]" />
-                  2. Phương thức thanh toán (cho bánh có giá)
+                <h2 className="mb-4 font-serif text-xl font-bold text-[#4A2C2A]">
+                  2. Phương Thức Thanh Toán (Cho Bánh Có Giá)
                 </h2>
 
                 <Radio.Group
@@ -454,7 +524,7 @@ export default function CheckoutPage({
           <div className="lg:col-span-5">
             <div className="sticky top-24 rounded-2xl border border-[#EFE1D3] bg-white p-6 shadow-2xs">
               <h2 className="font-serif text-xl font-bold text-[#4A2C2A]">
-                Tóm tắt đơn bánh ({cart.reduce((s, i) => s + i.quantity, 0)} bánh)
+                Tóm Tắt Đơn Bánh ({cart.reduce((s, i) => s + i.quantity, 0)} Bánh)
               </h2>
 
               {hasStandard && (
@@ -524,7 +594,7 @@ export default function CheckoutPage({
                 </div>
               )}
 
-              {/* Chọn Voucher tích lũy */}
+              {/* Chọn & Nhập Voucher tích lũy / khuyến mãi */}
               {hasStandard && (
                 <div className="mt-4 rounded-xl border border-[#F0DFCE] bg-[#FFFBF6] p-3.5">
                   <div className="mb-2 flex items-center justify-between">
@@ -543,9 +613,33 @@ export default function CheckoutPage({
                     )}
                   </div>
 
+                  {/* Nhập mã voucher khuyến mãi / lễ hội */}
+                  <div className="mb-2.5 flex gap-2">
+                    <Input
+                      size="small"
+                      value={promoCodeInput}
+                      onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                      onPressEnter={(e) => {
+                        e.preventDefault();
+                        handleApplyPromoCode();
+                      }}
+                      placeholder="Nhập mã giảm giá hoặc mã lễ hội..."
+                      className="!rounded-lg font-mono text-xs"
+                    />
+                    <Button
+                      size="small"
+                      type="primary"
+                      loading={claimingCode}
+                      onClick={() => handleApplyPromoCode()}
+                      className="!rounded-lg !font-semibold"
+                    >
+                      Áp dụng
+                    </Button>
+                  </div>
+
                   {vouchers.length === 0 ? (
                     <div className="text-xs text-[#8C6B5E]">
-                      Bạn chưa có voucher khả dụng. Đánh giá đơn hoặc chơi Minigame để nhận nhé!
+                      Bạn chưa có voucher khả dụng. Nhập mã khuyến mãi hoặc chơi Minigame để nhận nhé!
                     </div>
                   ) : (
                     <>
@@ -556,20 +650,68 @@ export default function CheckoutPage({
                         value={selectedVoucherId}
                         onChange={(val) => setSelectedVoucherId(val || null)}
                         className="w-full"
-                        options={vouchers.map((v) => ({
-                          value: v.id,
-                          label: `${v.code} — ${v.title} (HSD: ${new Date(
-                            v.expiresAt
-                          ).toLocaleDateString('vi-VN')})`,
-                        }))}
+                        options={vouchers.map((v) => {
+                          const minOrd = Number(v.minOrderValue || 0);
+                          const notEnough = minOrd > 0 && subtotal < minOrd;
+                          const freeShipBlocked = v.discountType === 'FREESHIP' && shippingFee <= 0;
+                          const minSuffix =
+                            minOrd > 0 ? ` • Đơn từ ${minOrd.toLocaleString('vi-VN')} ₫` : '';
+                          return {
+                            value: v.id,
+                            disabled: notEnough || freeShipBlocked,
+                            label: `${v.code} — ${v.title}${minSuffix}${
+                              notEnough
+                                ? ' (Chưa đủ điều kiện)'
+                                : freeShipBlocked
+                                  ? ' (Đơn đã miễn phí ship)'
+                                  : ''
+                            } (HSD: ${new Date(v.expiresAt).toLocaleDateString('vi-VN')})`,
+                          };
+                        })}
                       />
-                      {selectedVoucher?.discountType === 'FREESHIP' && shippingFee === 0 && (
+                      {selectedVoucher &&
+                        Number(selectedVoucher.minOrderValue || 0) > 0 &&
+                        subtotal < Number(selectedVoucher.minOrderValue) && (
+                          <div className="mt-1.5 text-[11px] font-medium text-[#C53048]">
+                            Voucher này yêu cầu đơn tiền bánh tối thiểu{' '}
+                            {Number(selectedVoucher.minOrderValue).toLocaleString('vi-VN')} ₫.
+                          </div>
+                        )}
+                      {selectedVoucher?.discountType === 'FREESHIP' &&
+                        !Number(selectedVoucher?.discountValue || 0) &&
+                        shippingFee === 0 && (
                         <div className="mt-1.5 text-[11px] text-[#D97706]">
                           Lưu ý: Khu vực hiện tại đã miễn phí ship (0 ₫), bạn nên giữ voucher này
                           cho đơn giao TP.HCM.
                         </div>
                       )}
                     </>
+                  )}
+
+                  {/* Gợi ý nhanh các chiến dịch voucher đang mở từ cửa hàng */}
+                  {availableCampaigns.filter((c) => !c.userClaimed).length > 0 && (
+                    <div className="mt-3 border-t border-[#F0DFCE] pt-2.5">
+                      <div className="mb-1.5 text-[11px] font-bold text-[#B45309]">
+                        Mã ưu đãi đang mở — bấm để lưu &amp; dùng ngay:
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {availableCampaigns
+                          .filter((c) => !c.userClaimed)
+                          .slice(0, 4)
+                          .map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              disabled={claimingCode}
+                              onClick={() => handleApplyPromoCode({ campaignId: c.id })}
+                              className="cursor-pointer rounded-lg border border-dashed border-[#E59858] bg-white px-2.5 py-1 text-left text-[11px] transition hover:bg-[#FFF3E6]"
+                            >
+                              <span className="font-mono font-bold text-[#C53048]">{c.code}</span>
+                              <span className="ml-1 text-[#5C3D35]">• {c.title}</span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
